@@ -63,7 +63,6 @@ class Mod6_AIMD(QWidget):
         lay_grid1.addWidget(QLabel("5. Time Step dt(fs):"), 1, 0)
         
         self.spin_dt = QDoubleSpinBox()
-        # 解锁上限限制，允许自由手动输入任意大/小的时间步长
         self.spin_dt.setRange(0.001, 999999.0)
         self.spin_dt.setValue(1.0)
         lay_grid1.addWidget(self.spin_dt, 1, 1)
@@ -221,7 +220,7 @@ class Mod6_AIMD(QWidget):
         self.switch_plot(self.last_mode)
 
     # ====================================================
-    # 【一、数据读取与预处理】
+    # 【一、数据读取与预处理】🌟 物理步长全对齐映射层
     # ====================================================
     def load_xyz(self, direct_path=None):
         fname = direct_path or QFileDialog.getOpenFileName(self, "Select XYZ File", "", "XYZ Files (*.xyz);;All Files (*)")[0]
@@ -230,31 +229,40 @@ class Mod6_AIMD(QWidget):
             lines = [l.strip('\n') for l in f.readlines() if l.strip()]
         self.raw_xyz = lines
         
-        headers, steps = [], []
-        idx = 0
-        while idx < len(lines):
-            line = lines[idx].strip()
-            if not line:
-                idx += 1
-                continue
-            try:
-                natoms = int(line)
-                comment_idx = idx + 1
-                if comment_idx >= len(lines): break
-                header_line = lines[comment_idx]
-                match = re.search(r'time\s*=\s*([\d\.]+)', header_line)
-                if match:
-                    t = float(match.group(1))
-                    step = int(round(t * 1000))
-                else:
-                    step = len(steps) + 1
-                headers.append(comment_idx + 1)  
-                idx += 2 + natoms
-                steps.append(step)
-            except ValueError:
-                idx += 1
+        has_time_format = False
+        for idx in range(min(5, len(lines))):
+            if 'time =' in lines[idx]:
+                has_time_format = True
+                break
                 
-        if not steps:
+        headers, steps = [], []
+        if has_time_format:
+            idx = 0
+            while idx < len(lines):
+                line = lines[idx].strip()
+                if not line:
+                    idx += 1
+                    continue
+                try:
+                    natoms = int(line)
+                    comment_idx = idx + 1
+                    if comment_idx >= len(lines): break
+                    header_line = lines[comment_idx]
+                    match = re.search(r'\btime\s*=\s*([\d\.]+)', header_line, re.IGNORECASE)
+                    
+                    # =============== [MODIFIED: 修复时间对齐] ===============
+                    if match:
+                        step = len(steps) + 1  # 强制统一使用自增帧序号
+                    else:
+                        step = len(steps) + 1
+                    # ======================================================
+
+                    headers.append(comment_idx + 1)  
+                    steps.append(step)
+                    idx += 2 + natoms
+                except ValueError:
+                    idx += 1
+        else:
             try: headers, steps = CV_Utils.parseXYZSteps(lines)
             except: pass
                 
@@ -267,7 +275,6 @@ class Mod6_AIMD(QWidget):
             self.cb_elem.addItems(unique_syms)
             self.lbl_xyz.setText(os.path.basename(fname))
             
-            # 动态计算文件真实帧数并完美解锁输入框上限
             total_frames = len(self.xyz_steps)
             self.spin_start.setRange(1, total_frames)
             self.spin_end.setRange(0, total_frames)
@@ -282,24 +289,36 @@ class Mod6_AIMD(QWidget):
         with open(fname, 'r', encoding='utf-8') as f: 
             lines = [l.strip('\n') for l in f.readlines()]
             
-        steps, cell_data = [], []
+        is_multi_col_cell = False
         for line in lines:
-            if line.strip().startswith('#') or not line.strip(): 
-                continue
+            if line.strip().startswith('#') or not line.strip(): continue
             parts = line.split()
             if len(parts) >= 11:
-                try:
-                    step = int(parts[0])
-                    ax, ay, az = float(parts[2]), float(parts[3]), float(parts[4])
-                    bx, by, bz = float(parts[5]), float(parts[6]), float(parts[7])
-                    cx, cy, cz = float(parts[8]), float(parts[9]), float(parts[10])
-                    matrix = np.array([[ax, ay, az], [bx, by, bz], [cx, cy, cz]])
-                    steps.append(step)
-                    cell_data.append(matrix)
-                except ValueError: 
-                    continue
-                    
-        if not steps:
+                is_multi_col_cell = True
+            break
+            
+        steps, cell_data = [], []
+        if is_multi_col_cell:
+            frame_idx = 1
+            for line in lines:
+                if line.strip().startswith('#') or not line.strip(): continue
+                parts = line.split()
+                if len(parts) >= 11:
+                    try:
+                        # =============== [MODIFIED: 修复时间对齐] ===============
+                        raw_cell_time = float(parts[1])
+                        step = len(steps) + 1  # 强制统一使用自增帧序号
+                        # ======================================================
+                        
+                        ax, ay, az = float(parts[2]), float(parts[3]), float(parts[4])
+                        bx, by, bz = float(parts[5]), float(parts[6]), float(parts[7])
+                        cx, cy, cz = float(parts[8]), float(parts[9]), float(parts[10])
+                        matrix = np.array([[ax, ay, az], [bx, by, bz], [cx, cy, cz]])
+                        steps.append(step)
+                        cell_data.append(matrix)
+                        frame_idx += 1
+                    except ValueError: continue
+        else:
             try:
                 if fname.lower().endswith('.out'): steps, cell_data = CV_Utils.parseOUTSteps(lines)
                 else:
@@ -318,52 +337,105 @@ class Mod6_AIMD(QWidget):
         with open(fname, 'r', encoding='utf-8') as f: 
             lines = [l.strip('\n') for l in f.readlines()]
             
+        is_traditional_cp2k = any('ENERGY| Total FORCE_EVAL' in l for l in lines)
+                
         steps, energies = [], []
-        for line in lines:
-            if line.strip().startswith('Frame') or line.strip().startswith('(ps)') or not line.strip():
-                continue
-            parts = line.split()
-            if len(parts) >= 6:
-                try:
-                    t = float(parts[1])
-                    step = int(round(t * 1000))
-                    total_energy = float(parts[5])
-                    steps.append(step)
-                    energies.append(total_energy)
-                except ValueError:
-                    continue
-                    
-        if not steps:
+        
+        # =====================================================================
+        # 1. 解析非传统 CP2K 格式（能量单位：kcal/mol）
+        # =====================================================================
+        if not is_traditional_cp2k:
+            for line in lines:
+                if line.strip().startswith('Frame') or line.strip().startswith('(ps)') or not line.strip(): continue
+                parts = line.split()
+                if len(parts) >= 6:
+                    try:
+                        # 🛠️ 修复1：时间对齐 - 强制使用自增帧序号底座
+                        t_ps = float(parts[1])
+                        step = len(steps) + 1  
+                        steps.append(step)
+                        
+                        # 🔄 修复2：单位换算 - 将 kcal/mol 转换为 eV (1 kcal/mol ≈ 0.0433641 eV)
+                        raw_kcal = float(parts[5])
+                        energies.append(raw_kcal * 0.0433641)
+                    except ValueError: continue
+        
+        # =====================================================================
+        # 2. 解析传统 CP2K 格式（能量单位：Hartree）
+        # =====================================================================
+        if is_traditional_cp2k or not steps:
+            steps, energies = [], []
             last_e = np.nan
             for line in lines:
                 line_str = line.strip()
-                if line_str.startswith('ENERGY| Total FORCE_EVAL'): last_e = float(line_str.split()[-1])
+                if 'ENERGY| Total FORCE_EVAL' in line_str:
+                    try: 
+                        last_e = float(line_str.split()[-1])
+                    except ValueError: pass
                 elif 'Step number' in line_str and ('MD|' in line_str or 'OPT|' in line_str): 
-                    steps.append(int(line_str.split()[-1]))
-                    energies.append(last_e)
+                    try:
+                        # 验证当前步数是否合法
+                        _ = int(line_str.split()[-1])
+                        if not np.isnan(last_e):
+                            # 🛠️ 修复1：时间对齐 - 强制使用自增帧序号底座
+                            steps.append(len(steps) + 1)  
+                            
+                            # 🔄 修复2：单位换算 - 将 Hartree 转换为 eV (1 Hartree ≈ 27.211386 eV)
+                            energies.append(last_e * 27.211386)
+                    except ValueError: pass
                     
+        # =====================================================================
+        # 3. 数据绑定与界面状态更新
+        # =====================================================================
         if steps: 
             self.out_steps, self.out_energies = steps, energies
             self.lbl_out.setText(f"{os.path.basename(fname)} ({len(steps)} frames)")
+        else:
+            self.lbl_out.setText("Failed to Parse Energy")
 
     # ====================================================
-    # 【三、计算引擎】多线程回调接口层
+    # 【三、计算引擎】多线程与显式弹窗自诊断
     # ====================================================
     def _start_analysis(self):
-        if not self.xyz_steps or not self.cell_steps: return
+        if not self.xyz_steps:
+            QMessageBox.warning(self, "Data Missing", "Trajectory file (.xyz) is not loaded or parsed empty.")
+            return
+        if not self.cell_steps:
+            QMessageBox.warning(self, "Data Missing", "Lattice file (.cell/.out) is not loaded or parsed empty.")
+            return
+
         common_steps, idxXYZ, idxCELL = np.intersect1d(self.xyz_steps, self.cell_steps, return_indices=True)
         hasOut = bool(self.out_steps)
         alignedEnergies = []
+        
         if hasOut:
             common_steps, idxCommon, idxOUT = np.intersect1d(common_steps, self.out_steps, return_indices=True)
             idxXYZ, idxCELL = idxXYZ[idxCommon], idxCELL[idxCommon]
             alignedEnergies = np.array(self.out_energies)[idxOUT]
-        if len(common_steps) == 0: return
+            
+        if len(common_steps) == 0:
+            QMessageBox.critical(
+                self, "Step Sync Mismatch", 
+                f"Zero overlapping frames found between your uploaded files!\n\n"
+                f"Parsed Steps Preview:\n"
+                f"  - XYZ Trajectory steps sample: {list(self.xyz_steps[:3])}...\n"
+                f"  - Lattice Cell steps sample: {list(self.cell_steps[:3])}...\n"
+                f"  - Energy Log steps sample: {list(self.out_steps[:3]) if hasOut else 'Not Loaded'}\n\n"
+                f"Please verify your files timesteps or timeline synchronizations."
+            )
+            return
+            
         numFrames = len(common_steps)
         endFrame = self.spin_end.value()
         if endFrame <= 0 or endFrame > numFrames: 
             endFrame = numFrames
-        if self.spin_start.value() >= endFrame: return
+            
+        if self.spin_start.value() >= endFrame:
+            QMessageBox.warning(
+                self, "Frame Range Error", 
+                f"Start Frame ({self.spin_start.value()}) must be strictly less than End Frame ({endFrame})."
+            )
+            return
 
         params = {
             'raw_xyz': self.raw_xyz, 'xyz_headers': self.xyz_headers, 'idxXYZ': idxXYZ,
@@ -419,7 +491,7 @@ class Mod6_AIMD(QWidget):
         self.switch_plot(self.cb_plot1.currentText())
 
     # ====================================================
-    # 【模块四：计算后的数据的绘图】副画布状态切换器
+    # 【模块四：计算后的数据的绘图与分流】景观底座高阶调度
     # ====================================================
     def switch_plot(self, mode):
         if not mode or mode.startswith('-'): return
@@ -430,37 +502,42 @@ class Mod6_AIMD(QWidget):
         fig.clf()
         ax = fig.add_subplot(111)
         elem_name = self.cb_elem.currentText()
+        style = self.cb_style.currentText()
+        T = pd.get('Temp_K', 300)
         
-        def do_fel_plot(x, y, c, xlab, ylab, is_energy_cmap=False):
-            style = self.cb_style.currentText()
-            T = pd.get('Temp_K', 300)
-            if 'Scatter' in style:
-                if is_energy_cmap: AIMDPlotter.plot_energy(fig, ax, x, y, c, xlab, ylab)
-                else: AIMDPlotter.plot_density(fig, ax, x, y, xlab, ylab)
-            elif '2D Contour' in style or '3D Surface' in style or '3D Proj. Surface' in style or '3D Line Proj.' in style or '1D Profile' in style:
-                if not HAS_SCIPY: return
-                if '2D Contour' in style: AIMDPlotter.plot_2d_contour_fel(fig, ax, x, y, xlab, ylab, T)
-                elif '3D Surface' in style: AIMDPlotter.plot_3d_surface_fel(fig, ax, x, y, xlab, ylab, T)
-                elif '3D Proj. Surface' in style: AIMDPlotter.plot_3d_surface_projections_fel(fig, ax, x, y, xlab, ylab, T)
-                elif '3D Line Proj.' in style: AIMDPlotter.plot_3d_line_projections_fel(fig, ax, x, y, xlab, ylab, T)
-                elif '1D Profile' in style: AIMDPlotter.plot_1d_profile_fel(fig, ax, x, xlab, T)
-        
-        if '🎨' in mode or '✨' in mode:
+        if '🎨' in mode:
             if not pd.get('hasOut'): 
                 ax.set_title("⚠️ Energy (.out) not loaded. Cannot plot FEL!")
             else:
-                if 'Eq. RMSD vs Energy' in mode: do_fel_plot(pd['rmsd_trunc'], pd['energies_trunc'], None, 'Eq. RMSD (\u00c5)', 'Relative Energy (eV)')
-                elif 'Eq. Rg vs Energy' in mode: do_fel_plot(pd['rg_trunc'], pd['energies_trunc'], None, 'Eq. Rg (\u00c5)', 'Relative Energy (eV)')
-                elif 'Eq. RMSD vs Rg' in mode: do_fel_plot(pd['rmsd_trunc'], pd['rg_trunc'], pd['energies_trunc'], 'Eq. RMSD (\u00c5)', 'Eq. Rg (\u00c5)', True)
-                elif 'Full RMSD vs Energy' in mode: do_fel_plot(pd['rmsd_full'], pd['energies_full'], None, 'Full RMSD (\u00c5)', 'Relative Energy (eV)')
-                elif 'Full Rg vs Energy' in mode: do_fel_plot(pd['rg_full'], pd['energies_full'], None, 'Full Rg (\u00c5)', 'Relative Energy (eV)')
-                elif 'Full RMSD vs Rg' in mode: do_fel_plot(pd['rmsd_full'], pd['rg_full'], pd['energies_full'], 'Full RMSD (\u00c5)', 'Full Rg (\u00c5)', True)
-                elif 'Eq. PC1 vs Energy' in mode: do_fel_plot(pd['pc1_trunc'], pd['energies_trunc'], None, 'PC1', 'Relative Energy (eV)')
-                elif 'Eq. PC2 vs Energy' in mode: do_fel_plot(pd['pc2_trunc'], pd['energies_trunc'], None, 'PC2', 'Relative Energy (eV)')
-                elif 'Eq. PC1 vs PC2' in mode: do_fel_plot(pd['pc1_trunc'], pd['pc2_trunc'], pd['energies_trunc'], 'PC1', 'PC2', True)
-                elif 'Full PC1 vs Energy' in mode: do_fel_plot(pd['pc1_full'], pd['energies_full'], None, 'PC1', 'Relative Energy (eV)')
-                elif 'Full PC2 vs Energy' in mode: do_fel_plot(pd['pc2_full'], pd['energies_full'], None, 'PC2', 'Relative Energy (eV)')
-                elif 'Full PC1 vs PC2' in mode: do_fel_plot(pd['pc1_full'], pd['pc2_full'], pd['energies_full'], 'Full PC1', 'Full PC2', True)
+                if 'Eq. RMSD vs Energy' in mode: 
+                    AIMDPlotter.plot_landscape(fig, ax, pd['rmsd_trunc'], pd['energies_trunc'], None, 'Eq. RMSD (\u00c5)', 'Relative Energy (eV)', style, T, False)
+                elif 'Eq. Rg vs Energy' in mode: 
+                    AIMDPlotter.plot_landscape(fig, ax, pd['rg_trunc'], pd['energies_trunc'], None, 'Eq. Rg (\u00c5)', 'Relative Energy (eV)', style, T, False)
+                elif 'Eq. RMSD vs Rg' in mode: 
+                    AIMDPlotter.plot_landscape(fig, ax, pd['rmsd_trunc'], pd['rg_trunc'], pd['energies_trunc'], 'Eq. RMSD (\u00c5)', 'Eq. Rg (\u00c5)', style, T, True)
+                elif 'Full RMSD vs Energy' in mode: 
+                    AIMDPlotter.plot_landscape(fig, ax, pd['rmsd_full'], pd['energies_full'], None, 'Full RMSD (\u00c5)', 'Relative Energy (eV)', style, T, False)
+                elif 'Full Rg vs Energy' in mode: 
+                    AIMDPlotter.plot_landscape(fig, ax, pd['rg_full'], pd['energies_full'], None, 'Full Rg (\u00c5)', 'Relative Energy (eV)', style, T, False)
+                elif 'Full RMSD vs Rg' in mode: 
+                    AIMDPlotter.plot_landscape(fig, ax, pd['rmsd_full'], pd['rg_full'], pd['energies_full'], 'Full RMSD (\u00c5)', 'Full Rg (\u00c5)', style, T, True)
+        
+        elif '✨' in mode:
+            if not pd.get('hasOut'):
+                ax.set_title("⚠️ Energy (.out) not loaded. Cannot plot PCA Landscape!")
+            else:
+                if 'Eq. PC1 vs Energy' in mode:
+                    AIMDPlotter.plot_landscape(fig, ax, pd['pc1_trunc'], pd['energies_trunc'], None, 'PC1', 'Relative Energy (eV)', style, T, False)
+                elif 'Eq. PC2 vs Energy' in mode:
+                    AIMDPlotter.plot_landscape(fig, ax, pd['pc2_trunc'], pd['energies_trunc'], None, 'PC2', 'Relative Energy (eV)', style, T, False)
+                elif 'Eq. PC1 vs PC2' in mode:
+                    AIMDPlotter.plot_landscape(fig, ax, pd['pc1_trunc'], pd['pc2_trunc'], pd['energies_trunc'], 'PC1', 'PC2', style, T, True)
+                elif 'Full PC1 vs Energy' in mode:
+                    AIMDPlotter.plot_landscape(fig, ax, pd['pc1_full'], pd['energies_full'], None, 'PC1', 'Relative Energy (eV)', style, T, False)
+                elif 'Full PC2 vs Energy' in mode:
+                    AIMDPlotter.plot_landscape(fig, ax, pd['pc2_full'], pd['energies_full'], None, 'PC2', 'Relative Energy (eV)', style, T, False)
+                elif 'Full PC1 vs PC2' in mode:
+                    AIMDPlotter.plot_landscape(fig, ax, pd['pc1_full'], pd['pc2_full'], pd['energies_full'], 'Full PC1', 'Full PC2', style, T, True)
         else:
             if 'Full RMSD' in mode:
                 ax.plot(pd['time_ps_full'], pd['rmsd_full'], color='black', lw=2, label='Total RMSD')
@@ -737,29 +814,214 @@ class Mod6_AIMD(QWidget):
 
     def export_data(self):
         pd = self.plot_data
-        if not pd or 'time_ps_full' not in pd: return
+        if not pd or 'time_ps_full' not in pd: 
+            QMessageBox.warning(self, "No Data", "Please run analysis before exporting data.")
+            return
+            
         dlg = ExportDialog(self)
         if dlg.exec_() != QDialog.Accepted: return
         selected_idx = dlg.get_selected_indices()
         if not selected_idx: return
-        if any(i in selected_idx for i in [4, 5, 6]) and not pd.get('hasOut'): return
+        
+        if any(i in selected_idx for i in [4, 5]) and not pd.get('hasOut'): 
+            QMessageBox.warning(self, "Energy Missing", "FEL or PCA Landscape export requires energy (.out) file data.")
+            return
             
         out_dir = QFileDialog.getExistingDirectory(self, "Select Export Directory")
         if not out_dir: return
-        sf, ef, N, T = pd['startFrame'], pd['endFrame'], len(pd['time_ps_full']), pd.get('Temp_K', 300)
+        
+        sf, ef, N = pd['startFrame'], pd['endFrame'], len(pd['time_ps_full'])
+        T = pd.get('Temp_K', 300)
+        N_trunc = len(pd['time_ps_trunc'])
+        
+        # 自由能常数定义 R = 8.314 J/(mol*K), 1 J = 6.242e18 eV, N_A = 6.022e23
+        # 转换系数 k_B * T (eV) ≈ T * 8.617333e-5
+        kB_T = T * 8.617333e-5
         
         try:
             for choice in selected_idx:
+                # -----------------------------------------------------------------
+                # 选项 1: MSD (Total & a,b,c Components) & Linear Fit
+                # -----------------------------------------------------------------
                 if choice == 0:
-                    with open(os.path.join(out_dir, '01_MD_MSD_and_Fit.txt'), 'w') as f:
-                        f.write("Time_Full(ps)\tMSD_Full(A^2)\n")
-                        for i in range(N):
-                            if sf - 1 <= i < ef: 
-                                f.write(f"{pd['time_ps_full'][i]:.4f}\t{pd['msd_full'][i]:.6f}\n")
+                    with open(os.path.join(out_dir, '01_MD_MSD_and_Fit.txt'), 'w', encoding='utf-8') as f:
+                        f.write("Time_Eq(ps)\tMSD_Total(A^2)\tMSD_a(A^2)\tMSD_b(A^2)\tMSD_c(A^2)\tLinear_Fit(A^2)\n")
+                        for i in range(N_trunc):
+                            t = pd['time_ps_trunc'][i]
+                            m_tot = pd['msd_trunc'][i]
+                            m_a = pd['msd_a_trunc'][i]
+                            m_b = pd['msd_b_trunc'][i]
+                            m_c = pd['msd_c_trunc'][i]
+                            m_fit = pd['fit_msd_trunc'][i] if (pd.get('fit_msd_trunc') is not None and i < len(pd['fit_msd_trunc'])) else 0.0
+                            f.write(f"{t:.4f}\t{m_tot:.6f}\t{m_a:.6f}\t{m_b:.6f}\t{m_c:.6f}\t{m_fit:.6f}\n")
+                            
+                # -----------------------------------------------------------------
+                # 选项 2: RMSD (Total & a,b,c Components) & Radius of Gyration (Rg)
+                # -----------------------------------------------------------------
+                elif choice == 1:
+                    with open(os.path.join(out_dir, '02_MD_RMSD_and_Rg.txt'), 'w', encoding='utf-8') as f:
+                        f.write("Time_Eq(ps)\tRMSD_Total(A)\tRMSD_a(A)\tRMSD_b(A)\tRMSD_c(A)\tRg_Total(A)\tRg_X(A)\tRg_Y(A)\tRg_Z(A)\n")
+                        for i in range(N_trunc):
+                            t = pd['time_ps_trunc'][i]
+                            r_tot = pd['rmsd_trunc'][i]
+                            r_a = pd['rmsd_a_trunc'][i]
+                            r_b = pd['rmsd_b_trunc'][i]
+                            r_c = pd['rmsd_c_trunc'][i]
+                            rg_tot = pd['rg_trunc'][i]
+                            rg_x = pd['rgx_trunc'][i]
+                            rg_y = pd['rgy_trunc'][i]
+                            rg_z = pd['rgz_trunc'][i]
+                            f.write(f"{t:.4f}\t{r_tot:.6f}\t{r_a:.6f}\t{r_b:.6f}\t{r_c:.6f}\t{rg_tot:.6f}\t{rg_x:.6f}\t{rg_y:.6f}\t{rg_z:.6f}\n")
+                            
+                # -----------------------------------------------------------------
+                # -----------------------------------------------------------------
+                elif choice == 2:
+                    with open(os.path.join(out_dir, '03_MD_RMSF_per_Atom.txt'), 'w', encoding='utf-8') as f:
+                        f.write("Atom_Index\tRMSF_Total(A)\tRMSF_a(A)\tRMSF_b(A)\tRMSF_c(A)\n")
+                        N_atoms = len(pd['rmsf_trunc'])
+                        for i in range(N_atoms):
+                            f.write(f"{i+1}\t{pd['rmsf_trunc'][i]:.6f}\t{pd['rmsf_a_trunc'][i]:.6f}\t{pd['rmsf_b_trunc'][i]:.6f}\t{pd['rmsf_c_trunc'][i]:.6f}\n")
+                            
+                # -----------------------------------------------------------------
+                # 选项 4: Physicochemical Report
+                # -----------------------------------------------------------------
                 elif choice == 3:
-                    with open(os.path.join(out_dir, '04_MD_PhysChem_Report.txt'), 'w') as f:
-                        diff_coeff_val = self.metric_edits['Diff. Coeff. D (cm\u00b2/s):'].text()
-                        f.write(f"Temperature T:\t{T:.1f} K\nDiff. Coeff. D:\t{diff_coeff_val} cm^2/s\n")
-            QMessageBox.information(self, "Success", "Selected data exported successfully for Origin!")
+                    diff_val = self.metric_edits['Diff. Coeff. D (cm\u00b2/s):'].text()
+                    alpha_val = self.metric_edits['Motion Index \u03b1:'].text()
+                    visc_val = self.metric_edits['Viscosity \u03b7 (cP):'].text()
+                    bfac_val = self.metric_edits['Avg B-factor (\u00c5\u00b2):'].text()
+                    rg_avg_val = self.metric_edits['Avg Gyration Rg (\u00c5):'].text()
+
+                    with open(os.path.join(out_dir, '04_MD_PhysChem_Report.txt'), 'w', encoding='utf-8') as f:
+                        f.write("==================================================\n")
+                        f.write("         AIMD PHYSICOCHEMICAL METRICS REPORT       \n")
+                        f.write("==================================================\n")
+                        f.write(f"Simulation Temperature T :  {T:.1f} K\n")
+                        f.write(f"Diffusion Coefficient D  :  {diff_val} cm^2/s\n")
+                        f.write(f"Motion Index alpha (\u03b1)  :  {alpha_val}\n")
+                        f.write(f"Viscosity eta (\u03b7)       :  {visc_val} cP\n")
+                        f.write(f"Average B-factor         :  {bfac_val} A^2\n")
+                        f.write(f"Average Gyration Rg      :  {rg_avg_val} A\n")
+                        f.write("==================================================\n")
+                        
+                # -----------------------------------------------------------------
+                # 选项 5: 🌟 FEL Landscapes (补全：二维网格密度分布 & 自由能矩阵)
+                # -----------------------------------------------------------------
+                elif choice == 4:
+                    x, y = pd['rmsd_trunc'], pd['rg_trunc']
+                    # 在生成的网格空间内进行 2D Histogram 计算概率密度底座
+                    counts, xedges, yedges = np.histogram2d(x, y, bins=50)
+                    xcenters = 0.5 * (xedges[:-1] + xedges[1:])
+                    ycenters = 0.5 * (yedges[:-1] + yedges[1:])
+                    
+                    # 使用高斯平滑让概率景观更平滑（对齐 matplotlib 绘图效果）
+                    if 'gaussian_filter' in globals() or 'gaussian_filter' in locals():
+                        counts = gaussian_filter(counts, sigma=1.0)
+                    
+                    # 计算自由能景观： \Delta G = -k_B * T * ln(P)
+                    # 先归一化为概率
+                    P = counts / (np.sum(counts) + 1e-15)
+                    max_P = np.max(P)
+                    fel_matrix = np.zeros_like(P)
+                    for r in range(P.shape[0]):
+                        for c in range(P.shape[1]):
+                            if P[r, c] > 0:
+                                fel_matrix[r, c] = -kB_T * np.log(P[r, c] / max_P)
+                            else:
+                                fel_matrix[r, c] = 5.0 # 无概率区域赋予一个自由能高截断值
+                                
+                    # 导出 1：XYZ 规整化的三维矩阵表（最适合 Origin -> Matrix -> Contour 绘图）
+                    with open(os.path.join(out_dir, '05_FEL_Grid_Matrix.txt'), 'w', encoding='utf-8') as f:
+                        f.write("RMSD_Center(A) \\ Rg_Center(A) -> \t" + "\t".join([f"{v:.4f}" for v in ycenters]) + "\n")
+                        for r_idx in range(len(xcenters)):
+                            row_str = f"{xcenters[r_idx]:.4f}\t" + "\t".join([f"{fel_matrix[r_idx, c_idx]:.6f}" for c_idx in range(len(ycenters))])
+                            f.write(row_str + "\n")
+                            
+                    # 导出 2：打散的轨迹散点对应能图（保留备用）
+                    with open(os.path.join(out_dir, '05_FEL_Scatter_Raw.txt'), 'w', encoding='utf-8') as f:
+                        f.write("RMSD_Eq(A)\tRg_Eq(A)\tRelative_Energy(eV)\n")
+                        for i in range(len(pd['energies_trunc'])):
+                            f.write(f"{x[i]:.6f}\t{y[i]:.6f}\t{pd['energies_trunc'][i]:.6f}\n")
+                            
+                # -----------------------------------------------------------------
+                # 选项 6: 🌟 PCA Landscapes (补全：二维主成分密度分布 & 自由能矩阵)
+                # -----------------------------------------------------------------
+                elif choice == 5:
+                    x, y = pd['pc1_trunc'], pd['pc2_trunc']
+                    counts, xedges, yedges = np.histogram2d(x, y, bins=50)
+                    xcenters = 0.5 * (xedges[:-1] + xedges[1:])
+                    ycenters = 0.5 * (yedges[:-1] + yedges[1:])
+                    
+                    if 'gaussian_filter' in globals() or 'gaussian_filter' in locals():
+                        counts = gaussian_filter(counts, sigma=1.0)
+                        
+                    P = counts / (np.sum(counts) + 1e-15)
+                    max_P = np.max(P)
+                    pca_matrix = np.zeros_like(P)
+                    for r in range(P.shape[0]):
+                        for c in range(P.shape[1]):
+                            if P[r, c] > 0:
+                                pca_matrix[r, c] = -kB_T * np.log(P[r, c] / max_P)
+                            else:
+                                pca_matrix[r, c] = 5.0
+                                
+                    # 导出 1：矩阵格式表格
+                    with open(os.path.join(out_dir, '06_PCA_Grid_Matrix.txt'), 'w', encoding='utf-8') as f:
+                        f.write("PC1_Center \\ PC2_Center -> \t" + "\t".join([f"{v:.4f}" for v in ycenters]) + "\n")
+                        for r_idx in range(len(xcenters)):
+                            row_str = f"{xcenters[r_idx]:.4f}\t" + "\t".join([f"{pca_matrix[r_idx, c_idx]:.6f}" for c_idx in range(len(ycenters))])
+                            f.write(row_str + "\n")
+                            
+                    # 导出 2：原始散点
+                    with open(os.path.join(out_dir, '06_PCA_Scatter_Raw.txt'), 'w', encoding='utf-8') as f:
+                        f.write("PC1_Eq\tPC2_Eq\tRelative_Energy(eV)\n")
+                        for i in range(len(pd['energies_trunc'])):
+                            f.write(f"{x[i]:.6f}\t{y[i]:.6f}\t{pd['energies_trunc'][i]:.6f}\n")
+                            
+                # -----------------------------------------------------------------
+                # 选项 7: Export Current Preview Data Only
+                # -----------------------------------------------------------------
+                elif choice == 6:
+                    mode = self.last_mode
+                    with open(os.path.join(out_dir, '07_Current_Preview_Data.txt'), 'w', encoding='utf-8') as f:
+                        f.write(f"# Active Chart Preview Mode: {mode}\n")
+                        if 'RMSD' in mode:
+                            if 'Full' in mode:
+                                f.write("Time(ps)\tRMSD_Full(A)\n")
+                                for i in range(len(pd['time_ps_full'])):
+                                    f.write(f"{pd['time_ps_full'][i]:.4f}\t{pd['rmsd_full'][i]:.6f}\n")
+                            else:
+                                f.write("Time(ps)\tRMSD_Eq(A)\n")
+                                for i in range(len(pd['time_ps_trunc'])):
+                                    f.write(f"{pd['time_ps_trunc'][i]:.4f}\t{pd['rmsd_trunc'][i]:.6f}\n")
+                        elif 'RMSF' in mode:
+                            target_arr = pd['rmsf_full'] if 'Full' in mode else pd['rmsf_trunc']
+                            f.write("Atom_Index\tRMSF(A)\n")
+                            for i in range(len(target_arr)):
+                                f.write(f"{i+1}\t{target_arr[i]:.6f}\n")
+                        elif 'Gyration' in mode or 'Rg' in mode:
+                            if 'Full' in mode:
+                                f.write("Time(ps)\tRg_Full(A)\n")
+                                for i in range(len(pd['time_ps_full'])):
+                                    f.write(f"{pd['time_ps_full'][i]:.4f}\t{pd['rg_full'][i]:.6f}\n")
+                            else:
+                                f.write("Time(ps)\tRg_Eq(A)\n")
+                                for i in range(len(pd['time_ps_trunc'])):
+                                    f.write(f"{pd['time_ps_trunc'][i]:.4f}\t{pd['rg_trunc'][i]:.6f}\n")
+                        elif 'PC' in mode:
+                            if 'Full' in mode:
+                                f.write("PC1_Full\tPC2_Full\tEnergy_Full(eV)\n")
+                                for i_p in range(len(pd['energies_full'])):
+                                    f.write(f"{pd['pc1_full'][i_p]:.6f}\t{pd['pc2_full'][i_p]:.6f}\t{pd['energies_full'][i_p]:.6f}\n")
+                            else:
+                                f.write("PC1_Eq\tPC2_Eq\tEnergy_Eq(eV)\n")
+                                for i_p in range(len(pd['energies_trunc'])):
+                                    f.write(f"{pd['pc1_trunc'][i_p]:.6f}\t{pd['pc2_trunc'][i_p]:.6f}\t{pd['energies_trunc'][i_p]:.6f}\n")
+                        else:
+                            f.write("Time(ps)\tMSD_Eq(A^2)\n")
+                            for i in range(N_trunc):
+                                f.write(f"{pd['time_ps_trunc'][i]:.4f}\t{pd['msd_trunc'][i]:.6f}\n")
+                                
+            QMessageBox.information(self, "Success", f"All selected data blocks ({len(selected_idx)}) exported successfully for Origin!")
         except Exception as e: 
-            QMessageBox.critical(self, "Error", f"Export failed: {str(e)}")
+            QMessageBox.critical(self, "Error", f"Export failed due to system reason: {str(e)}")

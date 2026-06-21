@@ -10,9 +10,6 @@ except ImportError:
     HAS_SCIPY = False
 
 class AIMDPlotter:
-    # ----------------------------------------------------
-    # 【四、数据绘图】高密度概率散点渲染
-    # ----------------------------------------------------
     @staticmethod
     def plot_density(fig, ax, x, y, xlab, ylab):
         H, xedges, yedges = np.histogram2d(x, y, bins=50)
@@ -33,9 +30,6 @@ class AIMDPlotter:
         ax.set_xlabel(xlab)
         ax.set_ylabel(ylab)
 
-    # ----------------------------------------------------
-    # 【四、数据绘图】2D 自由能等高线图 (Contourf FEL)
-    # ----------------------------------------------------
     @staticmethod
     def plot_2d_contour_fel(fig, ax, x, y, xlab, ylab, T=300):
         if not HAS_SCIPY: return
@@ -57,9 +51,6 @@ class AIMDPlotter:
         ax.set_xlabel(xlab)
         ax.set_ylabel(ylab)
 
-    # ----------------------------------------------------
-    # 【四、数据绘图】3D 空间三维能谷曲面 (3D Surface FEL)
-    # ----------------------------------------------------
     @staticmethod
     def plot_3d_surface_fel(fig, ax, x, y, xlab, ylab, T=300):
         if not HAS_SCIPY: return
@@ -87,9 +78,6 @@ class AIMDPlotter:
         ax3d.zaxis.set_pane_color((1.0, 1.0, 1.0, 0.0))
         ax3d.view_init(elev=35, azim=45) 
 
-    # ----------------------------------------------------
-    # 【四、数据绘图】3D 曲面外加三轴壁面等高线投影
-    # ----------------------------------------------------
     @staticmethod
     def plot_3d_surface_projections_fel(fig, ax, x, y, xlab, ylab, T=300):
         if not HAS_SCIPY: return
@@ -133,9 +121,6 @@ class AIMDPlotter:
         ax3d.zaxis.set_pane_color((1.0, 1.0, 1.0, 0.0))
         ax3d.view_init(elev=30, azim=-50) 
 
-    # ----------------------------------------------------
-    # 【四、数据绘图】3D 实体阴影曲面与投影线
-    # ----------------------------------------------------
     @staticmethod
     def plot_3d_line_projections_fel(fig, ax, x, y, xlab, ylab, T=300):
         if not HAS_SCIPY: return
@@ -179,9 +164,6 @@ class AIMDPlotter:
         ax3d.zaxis.set_pane_color((1.0, 1.0, 1.0, 0.0))
         ax3d.view_init(elev=30, azim=-50)
 
-    # ----------------------------------------------------
-    # 【四、数据绘图】1D 一维反应坐标核密度估计曲线
-    # ----------------------------------------------------
     @staticmethod
     def plot_1d_profile_fel(fig, ax, x, xlab, T=300):
         if not HAS_SCIPY: return
@@ -198,3 +180,28 @@ class AIMDPlotter:
         ax.set_ylabel("Free Energy \u0394G (eV)")
         ax.grid(True)
         ax.legend(loc='upper right')
+
+    # ====================================================
+    # 🌟 高阶泛型多维景观图渲染底座 (FEL / PCA 深度兼容)
+    # ====================================================
+    @staticmethod
+    def plot_landscape(fig, ax, x, y, c, xlab, ylab, style, T=300, is_energy_cmap=False):
+        if 'Scatter' in style:
+            if is_energy_cmap and c is not None:
+                AIMDPlotter.plot_energy(fig, ax, x, y, c, xlab, ylab)
+            else:
+                AIMDPlotter.plot_density(fig, ax, x, y, xlab, ylab)
+        elif '2D Contour' in style or '3D Surface' in style or '3D Proj. Surface' in style or '3D Line Proj.' in style or '1D Profile' in style:
+            if not HAS_SCIPY:
+                ax.set_title("⚠️ SciPy not installed. Cannot plot advanced landscape!")
+                return
+            if '2D Contour' in style:
+                AIMDPlotter.plot_2d_contour_fel(fig, ax, x, y, xlab, ylab, T)
+            elif '3D Surface' in style:
+                AIMDPlotter.plot_3d_surface_fel(fig, ax, x, y, xlab, ylab, T)
+            elif '3D Proj. Surface' in style:
+                AIMDPlotter.plot_3d_surface_projections_fel(fig, ax, x, y, xlab, ylab, T)
+            elif '3D Line Proj.' in style:
+                AIMDPlotter.plot_3d_line_projections_fel(fig, ax, x, y, xlab, ylab, T)
+            elif '1D Profile' in style:
+                AIMDPlotter.plot_1d_profile_fel(fig, ax, x, xlab, T)

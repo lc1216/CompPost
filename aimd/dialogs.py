@@ -38,8 +38,9 @@ class ExportDialog(QDialog):
         layout.addWidget(btn_box)
         
     def get_selected_indices(self):
-        return [index.row() for index in self.list_widget.selectedIndexes()]
-
+        # 🛠️ 修复：改用公开的 selectedItems() 和 row() 方法，避免直接调用底层受保护的 selectedIndexes()
+        return [self.list_widget.row(item) for item in self.list_widget.selectedItems()]
+    
 # ----------------------------------------------------
 # 【二、面板设计】交互弹窗类 2：三维轨迹叠加工艺微调
 # ----------------------------------------------------
