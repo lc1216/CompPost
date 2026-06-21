@@ -12,7 +12,10 @@ class AIMDCalcWorker(QThread):
 
     def run(self):
         try:
-            self.progress.emit("🔄 正在提取坐标并进行周期边界展开 (Unwrap)...")
+            # ----------------------------------------------------
+            # 【三、计算引擎】核心流程 1：原子拓扑提取与周期边界条件连续展开(Unwrap)
+            # ----------------------------------------------------
+            self.progress.emit("🔄 Extracting coordinates and unwrapping periodic boundaries (PBC)...")
             N_total = int(self.p['raw_xyz'][self.p['xyz_headers'][0] - 2].strip())
             targetIndices, frameworkIndices = [], []
             
@@ -20,10 +23,14 @@ class AIMDCalcWorker(QThread):
             for i in range(N_total):
                 pts = self.p['raw_xyz'][hLine1 + 1 + i].strip().split()
                 if len(pts) >= 4:
-                    if pts[0] == self.p['targetElem']: targetIndices.append(i)
-                    else: frameworkIndices.append(i)
+                    if pts[0] == self.p['targetElem']: 
+                        targetIndices.append(i)
+                    else: 
+                        frameworkIndices.append(i)
 
-            if not targetIndices: raise ValueError("未找到目标元素的原子！")
+            if not targetIndices: 
+                raise ValueError("Target element atoms not found in the trajectory file!")
+                
             numFrames = len(self.p['idxXYZ'])
             unwrappedCartAll = np.zeros((numFrames, N_total, 3))
             prevFracAll = np.zeros((N_total, 3))
@@ -35,10 +42,12 @@ class AIMDCalcWorker(QThread):
                 currCartAll = np.zeros((N_total, 3)) 
                 for i in range(N_total):
                     pts = self.p['raw_xyz'][hLine + 1 + i].strip().split()
-                    if len(pts) >= 4: currCartAll[i, :] = [float(pts[1]), float(pts[2]), float(pts[3])]
+                    if len(pts) >= 4: 
+                        currCartAll[i, :] = [float(pts[1]), float(pts[2]), float(pts[3])]
                 
                 currFracAll = currCartAll @ invL
-                if f == 0: unwrappedFracAll = currFracAll
+                if f == 0: 
+                    unwrappedFracAll = currFracAll
                 else:
                     deltaF = currFracAll - prevFracAll
                     deltaF = deltaF - np.round(deltaF)
@@ -46,7 +55,10 @@ class AIMDCalcWorker(QThread):
                 prevFracAll = unwrappedFracAll
                 unwrappedCartAll[f, :, :] = unwrappedFracAll @ L
 
-            self.progress.emit("🔄 正在执行质心漂移校正 (COM Fix)...")
+            # ----------------------------------------------------
+            # 【三、计算引擎】核心流程 2：质心漂移校正(COM Drift Fix)
+            # ----------------------------------------------------
+            self.progress.emit("🔄 Correcting center-of-mass drift (COM Fix)...")
             if "Framework" in self.p['comMode'] and frameworkIndices:
                 com_fw = np.mean(unwrappedCartAll[:, frameworkIndices, :], axis=1, keepdims=True)
                 unwrappedCartAll -= (com_fw - com_fw[0:1, :, :])
@@ -54,7 +66,10 @@ class AIMDCalcWorker(QThread):
                 com_all = np.mean(unwrappedCartAll, axis=1, keepdims=True)
                 unwrappedCartAll -= (com_all - com_all[0:1, :, :])
 
-            self.progress.emit("📊 正在计算各向异性三维主轴扩散分量 (MSD/RMSD/RMSF)...")
+            # ----------------------------------------------------
+            # 【三、计算引擎】核心流程 3：晶体主轴各项异性投影与动力学物理量提取
+            # ----------------------------------------------------
+            self.progress.emit("📊 Calculating anisotropic 3D principal axis components (MSD/RMSD/RMSF)...")
             unwrappedCart = unwrappedCartAll[:, targetIndices, :] 
             time_ps_full = np.arange(numFrames) * self.p['dt_fs'] / 1000.0
             pos0_full = unwrappedCart[0, :, :]
@@ -115,6 +130,9 @@ class AIMDCalcWorker(QThread):
             rmsf_b_trunc = np.sqrt(np.mean((fluct_trunc @ b_vec)**2, axis=0))
             rmsf_c_trunc = np.sqrt(np.mean((fluct_trunc @ c_vec)**2, axis=0))
 
+            # ----------------------------------------------------
+            # 【三、计算引擎】核心流程 4：爱因斯坦方程拟合与流体学粘度物理量解算
+            # ----------------------------------------------------
             fit_msd_trunc = np.zeros(len(time_ps_trunc))
             D_cm2s, Alpha, Visc_cP = 0.0, 0.0, 0.0
             if len(time_ps_trunc) > 2:
@@ -129,14 +147,19 @@ class AIMDCalcWorker(QThread):
                     eta_Pa_s = (1.38e-23 * self.p['Temp_K']) / (6 * np.pi * 1.0e-10 * D_cm2s * 1e-4)
                     Visc_cP = eta_Pa_s * 1000
 
-            self.progress.emit("✨ 正在执行主成分分析 (PCA) 降维...")
+            # ----------------------------------------------------
+            # 【三、计算引擎】核心流程 5：多维构象空间主成分分析(SVD-PCA)
+            # ----------------------------------------------------
+            self.progress.emit("✨ Performing Principal Component Analysis (PCA) dimensional reduction...")
             coord_flat = unwrappedCart.reshape(numFrames, -1)
             X_centered = coord_flat - np.mean(coord_flat, axis=0)
             try:
                 U, S, Vt = np.linalg.svd(X_centered, full_matrices=False)
-                pc1_full = (U * S)[:, 0]; pc2_full = (U * S)[:, 1]
+                pc1_full = (U * S)[:, 0]
+                pc2_full = (U * S)[:, 1]
             except Exception:
-                pc1_full = np.zeros(numFrames); pc2_full = np.zeros(numFrames)
+                pc1_full = np.zeros(numFrames)
+                pc2_full = np.zeros(numFrames)
 
             result = {
                 'time_ps_full': time_ps_full, 'msd_full': msd_full, 'rmsd_full': rmsd_full, 
@@ -158,11 +181,12 @@ class AIMDCalcWorker(QThread):
             }
             
             if self.p['hasOut']:
-                e_rel_full = (self.p['alignedEnergies'] - np.min(self.p['alignedEnergies'])) * 27.211386
+                # 基准转换为相对能量
+                e_rel_full = (self.p['alignedEnergies'] - np.min(self.p['alignedEnergies']))
                 result['energies_full'] = e_rel_full
                 result['energies_trunc'] = e_rel_full[idx_range]
                 
-            self.progress.emit("✅ 动力学参数提取完毕！")
+            self.progress.emit("✅ Trajectory dynamics analysis completed!")
             self.finished.emit(result)
         except Exception as e:
-            self.error.emit(f"分析失败: {str(e)}")
+            self.error.emit(f"Analysis failed: {str(e)}")
