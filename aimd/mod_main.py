@@ -501,28 +501,120 @@ class Mod6_AIMD(QWidget):
         if fname: Chgcar(pmg_struct, data={"total": density_grid}).write_file(fname); QMessageBox.information(self, "Success", "CHGCAR exported successfully!")
 
     def export_data(self):
+        import itertools
         pd = self.plot_data
         if not pd or 'time_ps_full' not in pd: return
         dlg = ExportDialog(self)
         if dlg.exec() != QDialog.DialogCode.Accepted: return
         selected_idx = dlg.get_selected_indices()
         if not selected_idx: return
-        if any(i in selected_idx for i in [4, 5, 6]) and not pd.get('hasOut'): return
+        
+        # 检查是否选择了需要能量数据 (hasOut) 的导出项
+        if any(i in selected_idx for i in [4, 5]) and not pd.get('hasOut'): 
+            QMessageBox.warning(self, "Warning", "Energy data (.out) is required for FEL/PCA exports.")
+            return
             
         out_dir = QFileDialog.getExistingDirectory(self, "Select Directory")
         if not out_dir: return
-        sf, ef, N, T = pd['startFrame'], pd['endFrame'], len(pd['time_ps_full']), pd.get('Temp_K', 300)
+        T = pd.get('Temp_K', 300)
+        
+        # 内部辅助函数：计算与绘图引擎完全一致的 2D 直方图概率密度
+        def get_density(x, y):
+            if x is None or y is None or len(x) == 0 or len(y) == 0:
+                return np.array([])
+            H, xedges, yedges = np.histogram2d(x, y, bins=50)
+            xidx = np.clip(np.digitize(x, xedges) - 1, 0, H.shape[0]-1)
+            yidx = np.clip(np.digitize(y, yedges) - 1, 0, H.shape[1]-1)
+            return H[xidx, yidx]
         
         try:
             for choice in selected_idx:
-                if choice == 0:
+                if choice == 0:  # 1. MSD & Linear Fit
                     with open(os.path.join(out_dir, '01_MD_MSD_and_Fit.txt'), 'w') as f:
-                        f.write("Time_Full(ps)\tMSD_Full(A^2)\n")
-                        for i in range(N):
-                            if sf - 1 <= i < ef: f.write(f"{pd['time_ps_full'][i]:.4f}\t{pd['msd_full'][i]:.6f}\n")
-                elif choice == 3:
+                        headers = ["Time_Full(ps)", "MSD_Full(A^2)", "MSD_a_Full", "MSD_b_Full", "MSD_c_Full", 
+                                   "Time_Eq(ps)", "MSD_Eq(A^2)", "MSD_a_Eq", "MSD_b_Eq", "MSD_c_Eq", "Fit_MSD_Eq"]
+                        f.write("\t".join(headers) + "\n")
+                        cols = [pd['time_ps_full'], pd['msd_full'], pd['msd_a_full'], pd['msd_b_full'], pd['msd_c_full'],
+                                pd['time_ps_trunc'], pd['msd_trunc'], pd['msd_a_trunc'], pd['msd_b_trunc'], pd['msd_c_trunc'], pd['fit_msd_trunc']]
+                        for row in itertools.zip_longest(*cols, fillvalue=""):
+                            f.write("\t".join([f"{x:.6f}" if isinstance(x, (float, np.floating)) else str(x) for x in row]) + "\n")
+
+                elif choice == 1:  # 2. RMSD & Radius of Gyration (Rg)
+                    with open(os.path.join(out_dir, '02_MD_RMSD_and_Rg.txt'), 'w') as f:
+                        headers = ["Time_Full(ps)", "RMSD_Full", "RMSD_a_Full", "RMSD_b_Full", "RMSD_c_Full", "Rg_Full", "Rg_x_Full", "Rg_y_Full", "Rg_z_Full",
+                                   "Time_Eq(ps)", "RMSD_Eq", "RMSD_a_Eq", "RMSD_b_Eq", "RMSD_c_Eq", "Rg_Eq", "Rg_x_Eq", "Rg_y_Eq", "Rg_z_Eq"]
+                        f.write("\t".join(headers) + "\n")
+                        cols = [pd['time_ps_full'], pd['rmsd_full'], pd['rmsd_a_full'], pd['rmsd_b_full'], pd['rmsd_c_full'], pd['rg_full'], pd['rgx_full'], pd['rgy_full'], pd['rgz_full'],
+                                pd['time_ps_trunc'], pd['rmsd_trunc'], pd['rmsd_a_trunc'], pd['rmsd_b_trunc'], pd['rmsd_c_trunc'], pd['rg_trunc'], pd['rgx_trunc'], pd['rgy_trunc'], pd['rgz_trunc']]
+                        for row in itertools.zip_longest(*cols, fillvalue=""):
+                            f.write("\t".join([f"{x:.6f}" if isinstance(x, (float, np.floating)) else str(x) for x in row]) + "\n")
+
+                elif choice == 2:  # 3. RMSF per Atom
+                    with open(os.path.join(out_dir, '03_MD_RMSF.txt'), 'w') as f:
+                        headers = ["Atom_Index", "RMSF_Full", "RMSF_a_Full", "RMSF_b_Full", "RMSF_c_Full", 
+                                   "RMSF_Eq", "RMSF_a_Eq", "RMSF_b_Eq", "RMSF_c_Eq"]
+                        f.write("\t".join(headers) + "\n")
+                        N_atoms = len(pd['rmsf_full'])
+                        cols = [np.arange(1, N_atoms + 1), pd['rmsf_full'], pd['rmsf_a_full'], pd['rmsf_b_full'], pd['rmsf_c_full'],
+                                pd['rmsf_trunc'], pd['rmsf_a_trunc'], pd['rmsf_b_trunc'], pd['rmsf_c_trunc']]
+                        for row in zip(*cols):
+                            f.write("\t".join([f"{x:.6f}" if isinstance(x, (float, np.floating)) else str(x) for x in row]) + "\n")
+
+                elif choice == 3:  # 4. Physicochemical Report
                     with open(os.path.join(out_dir, '04_MD_PhysChem_Report.txt'), 'w') as f:
-                        diff_coeff_val = self.metric_edits['Diff. Coeff. D (cm\u00b2/s):'].text()
-                        f.write(f"Temperature T:\t{T:.1f} K\nDiff. Coeff. D:\t{diff_coeff_val} cm^2/s\n")
+                        f.write("=== AIMD Physicochemical Properties Report ===\n")
+                        f.write(f"Temperature T:\t{T:.1f} K\n")
+                        f.write(f"Start Frame (Eq.):\t{pd.get('startFrame', 1)}\n")
+                        f.write(f"End Frame:\t{pd.get('endFrame', len(pd['time_ps_full']))}\n")
+                        f.write("-" * 45 + "\n")
+                        for label in ['Diff. Coeff. D (cm\u00b2/s):', 'Viscosity \u03b7 (cP):', 'Motion Index \u03b1:', 'Avg B-factor (\u00c5\u00b2):', 'Avg Gyration Rg (\u00c5):']:
+                            val = self.metric_edits[label].text()
+                            clean_label = label.replace('\u00b2', '^2').replace('\u00c5', 'A').replace('\u03b7', 'eta').replace('\u03b1', 'alpha')
+                            f.write(f"{clean_label}\t{val}\n")
+
+                elif choice == 4:  # 5. FEL Landscapes
+                    with open(os.path.join(out_dir, '05_MD_FEL_Landscapes.txt'), 'w') as f:
+                        headers = ["RMSD_Eq(A)", "Rg_Eq(A)", "Energy_Eq(eV)", "Dens_RMSD_E_Eq", "Dens_Rg_E_Eq",
+                                   "RMSD_Full(A)", "Rg_Full(A)", "Energy_Full(eV)", "Dens_RMSD_E_Full", "Dens_Rg_E_Full"]
+                        f.write("\t".join(headers) + "\n")
+                        
+                        # 计算平衡段和全段各自组合的 2D 密度
+                        dens_rmsd_e_trunc = get_density(pd['rmsd_trunc'], pd['energies_trunc'])
+                        dens_rg_e_trunc = get_density(pd['rg_trunc'], pd['energies_trunc'])
+                        dens_rmsd_e_full = get_density(pd['rmsd_full'], pd['energies_full'])
+                        dens_rg_e_full = get_density(pd['rg_full'], pd['energies_full'])
+                        
+                        cols = [pd['rmsd_trunc'], pd['rg_trunc'], pd['energies_trunc'], dens_rmsd_e_trunc, dens_rg_e_trunc,
+                                pd['rmsd_full'], pd['rg_full'], pd['energies_full'], dens_rmsd_e_full, dens_rg_e_full]
+                        for row in itertools.zip_longest(*cols, fillvalue=""):
+                            f.write("\t".join([f"{x:.6f}" if isinstance(x, (float, np.floating)) else str(x) for x in row]) + "\n")
+
+                elif choice == 5:  # 6. PCA Landscapes
+                    with open(os.path.join(out_dir, '06_MD_PCA_Landscapes.txt'), 'w') as f:
+                        headers = ["PC1_Eq", "PC2_Eq", "Energy_Eq(eV)", "Dens_PC1_E_Eq", "Dens_PC2_E_Eq", "Dens_PC1_PC2_Eq",
+                                   "PC1_Full", "PC2_Full", "Energy_Full(eV)", "Dens_PC1_E_Full", "Dens_PC2_E_Full", "Dens_PC1_PC2_Full"]
+                        f.write("\t".join(headers) + "\n")
+                        
+                        # 计算 PCA 降维特征空间下的 2D 密度映射
+                        dens_pc1_e_trunc = get_density(pd['pc1_trunc'], pd['energies_trunc'])
+                        dens_pc2_e_trunc = get_density(pd['pc2_trunc'], pd['energies_trunc'])
+                        dens_pc1_pc2_trunc = get_density(pd['pc1_trunc'], pd['pc2_trunc'])
+                        
+                        dens_pc1_e_full = get_density(pd['pc1_full'], pd['energies_full'])
+                        dens_pc2_e_full = get_density(pd['pc2_full'], pd['energies_full'])
+                        dens_pc1_pc2_full = get_density(pd['pc1_full'], pd['pc2_full'])
+                        
+                        cols = [pd['pc1_trunc'], pd['pc2_trunc'], pd['energies_trunc'], dens_pc1_e_trunc, dens_pc2_e_trunc, dens_pc1_pc2_trunc,
+                                pd['pc1_full'], pd['pc2_full'], pd['energies_full'], dens_pc1_e_full, dens_pc2_e_full, dens_pc1_pc2_full]
+                        for row in itertools.zip_longest(*cols, fillvalue=""):
+                            f.write("\t".join([f"{x:.6f}" if isinstance(x, (float, np.floating)) else str(x) for x in row]) + "\n")
+                            
+                elif choice == 6:  # 7. Export Current Preview Data Only
+                    mode = self.last_mode
+                    with open(os.path.join(out_dir, '07_MD_Current_Preview_Info.txt'), 'w') as f:
+                        f.write(f"Active Preview Mode Plotted: {mode}\n")
+                        f.write("Please refer to data matrices 01 through 06 for the complete raw arrays associated with this plot.\n")
+
             QMessageBox.information(self, "Success", "Selected data exported successfully for Origin!")
-        except Exception as e: QMessageBox.critical(self, "Error", f"Export failed: {str(e)}")
+        except Exception as e: 
+            QMessageBox.critical(self, "Error", f"Export failed: {str(e)}")
