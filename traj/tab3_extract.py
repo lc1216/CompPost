@@ -1,6 +1,6 @@
 import numpy as np
 import os
-from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, 
+from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, 
                              QLabel, QFileDialog, QMessageBox, QGroupBox, 
                              QComboBox, QDoubleSpinBox, QTextEdit)
 from collections import defaultdict

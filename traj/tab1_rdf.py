@@ -1,11 +1,11 @@
 import numpy as np
 import os
-from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, 
+from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, 
                              QLabel, QFileDialog, QMessageBox, QGroupBox, 
                              QComboBox, QDoubleSpinBox, QTableWidget,
                              QTableWidgetItem, QHeaderView, QLineEdit)
-from PyQt5.QtCore import Qt
-from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
+from PyQt6.QtCore import Qt
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 
 class Tab1_RDF(QWidget):
@@ -71,8 +71,8 @@ class Tab1_RDF(QWidget):
 
         self.table1 = QTableWidget(0, 3)
         self.table1.setHorizontalHeaderLabels(["Neighbor Shell", "Distance (Å)", "Atom Count"])
-        self.table1.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.table1.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.table1.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table1.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         lay_right.addWidget(self.table1, 1)
 
         self.fig1 = Figure(figsize=(5, 3), dpi=100)
@@ -158,7 +158,7 @@ class Tab1_RDF(QWidget):
             self.table1.setItem(i, 0, QTableWidgetItem(f"Shell {i+1}"))
             self.table1.setItem(i, 1, QTableWidgetItem(f"{exact_dist[i]:.3f}"))
             self.table1.setItem(i, 2, QTableWidgetItem(str(counts[i])))
-            for c in range(3): self.table1.item(i, c).setTextAlignment(Qt.AlignCenter)
+            for c in range(3): self.table1.item(i, c).setTextAlignment(Qt.AlignmentFlag.AlignCenter)
 
         self.ax1.clear()
         self._style_ax(self.ax1, f"Distance Distribution: [{center_lbl}] to [{target_group}]", "Distance (Å)", "Atom Count")

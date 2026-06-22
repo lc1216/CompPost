@@ -1,11 +1,11 @@
 import os
 import numpy as np
-from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, 
+from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, 
                              QLabel, QFileDialog, QMessageBox, QGroupBox, 
                              QComboBox, QLineEdit, QDoubleSpinBox, QSpinBox, QDialog)
 import matplotlib
-matplotlib.use('Qt5Agg')
-from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
+matplotlib.use('QtAgg')
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 import matplotlib.pyplot as plt
 
@@ -56,7 +56,7 @@ class Mod6_AIMD(QWidget):
         self.cb_elem = QComboBox(); self.cb_elem.addItem("- Wait -")
         lay_grid1.addWidget(self.cb_elem, 0, 1)
         lay_grid1.addWidget(QLabel("5. Time Step dt(fs):"), 1, 0)
-        # 将上限调整为 999999.0（或者你需要的其他极大值）
+        # 将上限调整为 999999.0
         self.spin_dt = QDoubleSpinBox(); self.spin_dt.setRange(0.01, 999999.0); self.spin_dt.setValue(1.0)
         lay_grid1.addWidget(self.spin_dt, 1, 1)
         
@@ -158,7 +158,7 @@ class Mod6_AIMD(QWidget):
 
     def open_overlap_fix(self):
         dlg = OverlapFixDialog(self, self.window())
-        if dlg.exec_() == QDialog.Accepted:
+        if dlg.exec() == QDialog.DialogCode.Accepted:
             if dlg.generated_files.get('xyz'): self.load_xyz(dlg.generated_files['xyz'])
             if dlg.generated_files.get('cell'): self.load_cell(dlg.generated_files['cell'])
             if dlg.generated_files.get('out'): self.load_out(dlg.generated_files['out'])
@@ -170,7 +170,7 @@ class Mod6_AIMD(QWidget):
         current_elem = self.superpose_element or self.cb_elem.currentText()
         if current_elem == "- Wait -": current_elem = elements[0] if elements else ""
         dlg = SuperposeSetupDialog(elements, current_elem, self.superpose_indices, self.cb_super.currentText(), getattr(self, 'superpose_smoothing', 0.2), self)
-        if dlg.exec_() == QDialog.Accepted: self.superpose_element, self.superpose_indices, self.superpose_smoothing = dlg.get_data()
+        if dlg.exec() == QDialog.DialogCode.Accepted: self.superpose_element, self.superpose_indices, self.superpose_smoothing = dlg.get_data()
 
     def toggle_plot_layout(self):
         is_single = (self.cb_view_layout.currentIndex() == 1)
@@ -504,7 +504,7 @@ class Mod6_AIMD(QWidget):
         pd = self.plot_data
         if not pd or 'time_ps_full' not in pd: return
         dlg = ExportDialog(self)
-        if dlg.exec_() != QDialog.Accepted: return
+        if dlg.exec() != QDialog.DialogCode.Accepted: return
         selected_idx = dlg.get_selected_indices()
         if not selected_idx: return
         if any(i in selected_idx for i in [4, 5, 6]) and not pd.get('hasOut'): return

@@ -4,14 +4,14 @@ import re
 import numpy as np
 from scipy.integrate import trapezoid, cumulative_trapezoid
 
-from PyQt5.QtWidgets import (QWidget, QGridLayout, QVBoxLayout, QHBoxLayout, 
+from PyQt6.QtWidgets import (QWidget, QGridLayout, QVBoxLayout, QHBoxLayout, 
                              QPushButton, QLabel, QComboBox, QDoubleSpinBox, 
                              QTextEdit, QFileDialog, QTabWidget, QMessageBox)
-from PyQt5.QtCore import Qt
+from PyQt6.QtCore import Qt
 
 import matplotlib
-matplotlib.use('Qt5Agg') 
-from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
+matplotlib.use('qtagg') 
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 
 # =========================================================================

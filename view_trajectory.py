@@ -2,11 +2,11 @@ import numpy as np
 import os
 import matplotlib
 import re
-from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, 
+from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, 
                              QLabel, QTextEdit, QFileDialog, QMessageBox, QGroupBox, 
                              QComboBox, QDialog, QGridLayout, QDoubleSpinBox, QTabWidget,
                              QTableWidget, QTableWidgetItem, QHeaderView, QLineEdit, QSplitter)
-from PyQt5.QtCore import Qt
+from PyQt6.QtCore import Qt
 
 # 🛠️ 关键修正：重新定向核心转换工具包
 from core_utils import CV_Utils
@@ -16,9 +16,9 @@ from traj.tab1_rdf import Tab1_RDF
 from traj.tab2_coord import Tab2_Coord
 from traj.tab3_extract import Tab3_Extract
 
-# Ensure Matplotlib uses PyQt5 backend
-matplotlib.use('Qt5Agg')
-from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
+# Ensure Matplotlib uses PyQt6 backend
+matplotlib.use('qtagg')
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 import matplotlib.pyplot as plt
 
@@ -397,4 +397,4 @@ class Mod2_TrajExtract(QWidget):
     def open_stats(self):
         poscar = self.data.get('M2_ExportPOSCAR')
         dlg = NeighborStatsDialog(self, poscar)
-        dlg.exec_()
+        dlg.exec()

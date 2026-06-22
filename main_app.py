@@ -4,11 +4,11 @@ warnings.filterwarnings("ignore", category=UserWarning, module="ase.io.cif") # �
 
 import sys
 import matplotlib
-matplotlib.use('Qt5Agg') # <--- 必须放在所有其他库加载之前！
+matplotlib.use('qtagg') # <--- 必须放在所有其他库加载之前！
 
-from PyQt5.QtWidgets import (QApplication, QMainWindow, QWidget, QHBoxLayout, 
+from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QHBoxLayout, 
                              QVBoxLayout, QComboBox, QStackedWidget)
-from PyQt5.QtGui import QFont 
+from PyQt6.QtGui import QFont 
 
 # 导入各业务组件类（全面更新为新语义化文件名）
 from view_trajectory import Mod2_TrajExtract
@@ -91,4 +91,4 @@ if __name__ == "__main__":
     app.setFont(QFont("Arial", 10))
     window = MainWindow()
     window.show()
-    sys.exit(app.exec_())
+    sys.exit(app.exec())

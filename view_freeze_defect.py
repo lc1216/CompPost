@@ -1,6 +1,6 @@
 import os
 import random
-from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, 
+from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, 
                              QPushButton, QLabel, QTextEdit, QFileDialog, 
                              QMessageBox, QGroupBox, QComboBox, QDoubleSpinBox, QSpinBox)
 # 🛠️ 关键修正：重新定向核心转换工具包

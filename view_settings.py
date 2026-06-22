@@ -1,8 +1,8 @@
-from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, 
+from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, 
                              QPushButton, QLabel, QGroupBox, QComboBox, QSpinBox, 
                              QApplication, QMessageBox, QTextEdit)
-from PyQt5.QtCore import Qt, pyqtSignal
-from PyQt5.QtGui import QFont
+from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtGui import QFont
 
 class Mod7_Settings(QWidget):
     """
@@ -108,7 +108,7 @@ class Mod7_Settings(QWidget):
             "<p><i>提示：</i>为了确保您的软件在汇报或演示时视觉风格迥异，我们提供的备选方案（如 Times New Roman, KaiTi）均为系统原生自带。</p>"
         )
         info_text.setWordWrap(True)
-        info_text.setTextFormat(Qt.RichText)
+        info_text.setTextFormat(Qt.TextFormat.RichText)
         lay_info.addWidget(info_text)
         lay_info.addStretch()
         gb_info.setLayout(lay_info)

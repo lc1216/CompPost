@@ -1,6 +1,6 @@
 import os
 import re
-from PyQt5.QtWidgets import (QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, 
+from PyQt6.QtWidgets import (QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, 
                              QLabel, QFileDialog, QMessageBox, QComboBox, QLineEdit, 
                              QDoubleSpinBox, QSpinBox, QDialog, QListWidget, 
                              QAbstractItemView, QDialogButtonBox)
@@ -18,7 +18,7 @@ class ExportDialog(QDialog):
         layout.addWidget(QLabel("Select data to export (Ctrl/Shift to multi-select):"))
         
         self.list_widget = QListWidget()
-        self.list_widget.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.list_widget.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.list_widget.addItems([
             "1. MSD (Total & a,b,c Components) & Linear Fit",
             "2. RMSD (Total & a,b,c Components) & Radius of Gyration (Rg)",
@@ -30,7 +30,7 @@ class ExportDialog(QDialog):
         ])
         layout.addWidget(self.list_widget)
         
-        btn_box = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        btn_box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         btn_box.accepted.connect(self.accept)
         btn_box.rejected.connect(self.reject)
         layout.addWidget(btn_box)
@@ -71,7 +71,7 @@ class SuperposeSetupDialog(QDialog):
         layout.addLayout(grid)
         layout.addStretch()
         
-        btn_box = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        btn_box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         btn_box.accepted.connect(self.accept)
         btn_box.rejected.connect(self.reject)
         layout.addWidget(btn_box)

@@ -1,11 +1,11 @@
 import numpy as np
 import os
-from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, 
+from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton, 
                              QLabel, QFileDialog, QMessageBox, QGroupBox, 
                              QComboBox, QDoubleSpinBox, QTableWidget,
                              QTableWidgetItem, QHeaderView, QLineEdit, QSplitter, QTabWidget)
-from PyQt5.QtCore import Qt
-from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
+from PyQt6.QtCore import Qt
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 
 try:
@@ -126,18 +126,18 @@ class Tab2_Coord(QWidget):
         lay_right = QVBoxLayout(panel_right)
         lay_right.setContentsMargins(0, 10, 0, 0)
         
-        splitter = QSplitter(Qt.Vertical)
+        splitter = QSplitter(Qt.Orientation.Vertical)
         
         self.right_tabs = QTabWidget()
         self.table_lengths = QTableWidget(0, 3)
         self.table_lengths.setHorizontalHeaderLabels(["Center Atom (M)", "Coordinated Ligand (L)", "Bond Length (Å)"])
-        self.table_lengths.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.table_lengths.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.table_lengths.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table_lengths.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         
         self.table_angles = QTableWidget(0, 3)
         self.table_angles.setHorizontalHeaderLabels(["Center Atom (M)", "Ligand Pair (L1 - M - L2)", "Bond Angle (°)"])
-        self.table_angles.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.table_angles.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.table_angles.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table_angles.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         
         self.right_tabs.addTab(self.table_lengths, "🔗 Bond Length Matrix")
         self.right_tabs.addTab(self.table_angles, "📐 Bond Angle Matrix")
@@ -301,14 +301,14 @@ class Tab2_Coord(QWidget):
             self.table_lengths.setItem(r_idx, 0, QTableWidgetItem(m))
             self.table_lengths.setItem(r_idx, 1, QTableWidgetItem(l))
             self.table_lengths.setItem(r_idx, 2, QTableWidgetItem(f"{dist:.4f}"))
-            for col in range(3): self.table_lengths.item(r_idx, col).setTextAlignment(Qt.AlignCenter)
+            for col in range(3): self.table_lengths.item(r_idx, col).setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             
         self.table_angles.setRowCount(len(bond_angles_data))
         for r_idx, (m, pair_str, ang) in enumerate(bond_angles_data):
             self.table_angles.setItem(r_idx, 0, QTableWidgetItem(m))
             self.table_angles.setItem(r_idx, 1, QTableWidgetItem(pair_str))
             self.table_angles.setItem(r_idx, 2, QTableWidgetItem(f"{ang:.2f}"))
-            for col in range(3): self.table_angles.item(r_idx, col).setTextAlignment(Qt.AlignCenter)
+            for col in range(3): self.table_angles.item(r_idx, col).setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             
         self.refresh_coord_plot()
 

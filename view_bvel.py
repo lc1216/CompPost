@@ -1,5 +1,5 @@
 import re
-from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, 
+from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, 
                              QLabel, QTextEdit, QFileDialog, QMessageBox, QGroupBox, 
                              QComboBox, QLineEdit, QSpinBox)
 
