@@ -493,7 +493,7 @@ class Mod6_AIMD(QWidget):
         sigma_val = getattr(self, 'superpose_smoothing', 0.2)
         if HAS_SCIPY and sigma_val > 0: density_grid = gaussian_filter(density_grid, sigma=sigma_val/delta_spacing, mode='wrap')
             
-        density_grid = (density_grid / numFrames) * np.abs(np.linalg.det(base_cell))
+        density_grid = density_grid * np.abs(np.linalg.det(base_cell))
         pmg_lattice = Lattice(base_cell); avg_coords_cart = np.mean(unwrappedCartAll, axis=0) 
         pmg_struct = Structure(pmg_lattice, elements, avg_coords_cart, coords_are_cartesian=True)
         
