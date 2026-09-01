@@ -6,12 +6,13 @@ from scipy.integrate import trapezoid, cumulative_trapezoid
 
 from PyQt6.QtWidgets import (QWidget, QGridLayout, QVBoxLayout, QHBoxLayout, 
                              QPushButton, QLabel, QComboBox, QDoubleSpinBox, 
-                             QTextEdit, QFileDialog, QTabWidget, QMessageBox)
+                             QTextEdit, QFileDialog, QTabWidget, QMessageBox, QCheckBox)
 from PyQt6.QtCore import Qt
 
 import matplotlib
 matplotlib.use('qtagg') 
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
+from matplotlib.backends.backend_qtagg import NavigationToolbar2QT as NavigationToolbar
 from matplotlib.figure import Figure
 
 # =========================================================================
@@ -201,6 +202,20 @@ class Mod8_PDOS(QWidget):
         self.lbl_folder.setWordWrap(True)
         self.lbl_folder.setStyleSheet("color: gray; font-size: 11px;")
         vbox_s.addWidget(self.lbl_folder)
+
+        # 🌟 费米能级偏移对齐控件
+        lay_fermi = QHBoxLayout()
+        self.chk_fermi = QCheckBox("Align E - E_F = 0 (eV):")
+        self.chk_fermi.setChecked(False)
+        self.chk_fermi.toggled.connect(self.single_plot_data)
+        self.spin_fermi = QDoubleSpinBox()
+        self.spin_fermi.setRange(-500.0, 500.0)
+        self.spin_fermi.setValue(0.0)
+        self.spin_fermi.setSingleStep(0.1)
+        self.spin_fermi.valueChanged.connect(self.single_plot_data)
+        lay_fermi.addWidget(self.chk_fermi)
+        lay_fermi.addWidget(self.spin_fermi)
+        vbox_s.addLayout(lay_fermi)
         
         vbox_s.addWidget(QLabel("Global Filter Matrix (Element / Main l / Sub m):"))
         hbox_filters = QHBoxLayout()
@@ -286,8 +301,14 @@ class Mod8_PDOS(QWidget):
         self.btn_calc_bc.setObjectName("btnWarning")
         self.btn_calc_bc.clicked.connect(self.single_calc_bc)
         vbox_s.addWidget(self.btn_calc_bc)
+
+        # 🌟 矢量图一键导出
+        self.btn_export_fig = QPushButton("💾 Export Publication Vector (.SVG / .PDF)")
+        self.btn_export_fig.setObjectName("btnSuccess")
+        self.btn_export_fig.clicked.connect(self.export_vector_figure)
+        vbox_s.addWidget(self.btn_export_fig)
+
         vbox_s.addStretch()
-        
         self.tabs.addTab(tab_single, "🔍 Intelligent Studio")
         
         # ----------------- Right Panel Canvas -----------------
@@ -320,17 +341,25 @@ class Mod8_PDOS(QWidget):
         
         self.fig = Figure(figsize=(8, 9), dpi=100)
         self.canvas = FigureCanvas(self.fig)
+        self.toolbar = NavigationToolbar(self.canvas, tab_right)
+        vbox_r.addWidget(self.toolbar)
         vbox_r.addWidget(self.canvas)
         
         self.ax_pdos = self.fig.add_axes([0.12, 0.12, 0.68, 0.76])
         self.ax_mid = self.fig.add_axes([0.12, 0.12, 0.68, 0.76], sharex=self.ax_pdos)
         self.ax_int = self.fig.add_axes([0.12, 0.12, 0.68, 0.76], sharex=self.ax_pdos)
 
-        # ⚡ 注册全新的解耦交互机制事件（包含滚动放大）
+        # ⚡ 注册解耦交互机制事件
         self.canvas.mpl_connect('button_press_event', self.on_bc_box_press)
         self.canvas.mpl_connect('motion_notify_event', self.on_bc_box_motion)
         self.canvas.mpl_connect('button_release_event', self.on_bc_box_release)
         self.canvas.mpl_connect('scroll_event', self.on_bc_box_scroll)
+
+    def export_vector_figure(self):
+        fname, _ = QFileDialog.getSaveFileName(self, "Export Figure", "PDOS_Figure.svg", "Scalable Vector Graphics (*.svg);;Portable Document Format (*.pdf);;High-Res PNG (*.png)")
+        if fname:
+            self.fig.savefig(fname, dpi=600, bbox_inches='tight')
+            QMessageBox.information(self, "Success", f"Figure exported to {os.path.basename(fname)} successfully!")
 
     # ================= ⚡ 核心解耦算法：移动与无级缩放事件 =================
     def on_bc_box_press(self, event):
@@ -341,9 +370,6 @@ class Mod8_PDOS(QWidget):
         bbox = self.bc_text_obj.get_window_extent(renderer)
         
         if bbox.contains(event.x, event.y):
-            # 💡 极其明确的一体化操作映射：
-            # 鼠标左键（Button 1）拖拽 = 完美整体移动
-            # 鼠标右键（Button 3）拖拽 = 稳定线性拉伸缩放
             if event.button == 1:
                 self.bc_interaction_mode = 'move'
             elif event.button == 3:
@@ -358,7 +384,6 @@ class Mod8_PDOS(QWidget):
         if self.bc_interaction_mode is None or event.x is None or event.y is None: return
         
         if self.bc_interaction_mode == 'move':
-            # 比例逆变换：像素距离转为 Axes 空间坐标比例，直接改变位置
             inv = self.ax_pdos.transAxes.inverted()
             press_ax = inv.transform(self.bc_press_xy)
             curr_ax = inv.transform((event.x, event.y))
@@ -366,10 +391,9 @@ class Mod8_PDOS(QWidget):
             
             self.bc_box_pos = [self.bc_start_pos[0] + delta[0], self.bc_start_pos[1] + delta[1]]
             self.bc_text_obj.set_position(self.bc_box_pos)
-            self.canvas.draw_idle()  # 仅刷新图层缓存，不触发重绘，效率暴增
+            self.canvas.draw_idle()
             
         elif self.bc_interaction_mode == 'resize':
-            # 线性拉伸：向右上方拖拽变大，向左下方推回变小
             dx = event.x - self.bc_press_xy[0]
             dy = event.y - self.bc_press_xy[1]
             scale_delta = (dx + dy) * 0.08 
@@ -385,7 +409,6 @@ class Mod8_PDOS(QWidget):
             event.canvas.release_mouse(self.ax_pdos)
 
     def on_bc_box_scroll(self, event):
-        # 💡 新增极其便利的隐藏功能：鼠标悬停在表格上，直接滚动滚轮即可直接缩放字号！
         if not self.bc_active or self.bc_text_obj is None: return
         if event.inaxes != self.ax_pdos: return
         
@@ -522,7 +545,12 @@ class Mod8_PDOS(QWidget):
         self.ax_pdos.cla()
         self.ax_mid.cla()
         self.ax_int.cla()
+        self.bc_text_obj = None
         
+        # 费米能级轴向偏移量计算
+        e_shift = self.spin_fermi.value() if self.chk_fermi.isChecked() else 0.0
+        e_common = self.plot_data['E_common'] - e_shift
+
         sel_el = self.drop_element.currentText()
         sel_l = self.drop_main_l.currentText()
         sel_m = self.drop_sub_m.currentText()
@@ -617,41 +645,48 @@ class Mod8_PDOS(QWidget):
             orb_data = self.plot_data['GlobalTotal'] if is_g else self.plot_data['Orbitals'][el_i]
             
             if spin_mode == "Spin Comparison (Both Up & Down)":
-                self.ax_pdos.plot(self.plot_data['E_common'], orb_data['UP_interp'][o_key], color=colors[idx], label=label, linewidth=1.5)
-                self.ax_pdos.plot(self.plot_data['E_common'], -orb_data['DW_interp'][o_key], color=colors[idx], label="_nolegend_", linewidth=1.5)
+                self.ax_pdos.plot(e_common, orb_data['UP_interp'][o_key], color=colors[idx], label=label, linewidth=1.5)
+                self.ax_pdos.plot(e_common, -orb_data['DW_interp'][o_key], color=colors[idx], label="_nolegend_", linewidth=1.5)
                 
                 if self.bc_active:
-                    bc_up = calc_band_center(self.plot_data['E_common'], orb_data['UP_interp'][o_key], bc_min, bc_max)
-                    bc_dn = calc_band_center(self.plot_data['E_common'], orb_data['DW_interp'][o_key], bc_min, bc_max)
-                    bc_tot = calc_band_center(self.plot_data['E_common'], orb_data['UP_interp'][o_key] + orb_data['DW_interp'][o_key], bc_min, bc_max)
+                    bc_up = calc_band_center(e_common, orb_data['UP_interp'][o_key], bc_min, bc_max)
+                    bc_dn = calc_band_center(e_common, orb_data['DW_interp'][o_key], bc_min, bc_max)
+                    bc_tot = calc_band_center(e_common, orb_data['UP_interp'][o_key] + orb_data['DW_interp'][o_key], bc_min, bc_max)
                     bc_table_data.append([
                         label,
                         f"{bc_up:.3f}" if not np.isnan(bc_up) else "-",
                         f"{bc_dn:.3f}" if not np.isnan(bc_dn) else "-",
                         f"{bc_tot:.3f}" if not np.isnan(bc_tot) else "-"
                     ])
+                    # 🌟 标注带中心垂直辅助虚线
+                    if not np.isnan(bc_tot):
+                        self.ax_pdos.axvline(bc_tot, color=colors[idx], linestyle=':', linewidth=1.5, alpha=0.85)
                     
             elif spin_mode == "Spin Up Only":
-                self.ax_pdos.plot(self.plot_data['E_common'], orb_data['UP_interp'][o_key], color=colors[idx], label=label, linewidth=1.5)
+                self.ax_pdos.plot(e_common, orb_data['UP_interp'][o_key], color=colors[idx], label=label, linewidth=1.5)
                 if self.bc_active:
-                    bc_up = calc_band_center(self.plot_data['E_common'], orb_data['UP_interp'][o_key], bc_min, bc_max)
+                    bc_up = calc_band_center(e_common, orb_data['UP_interp'][o_key], bc_min, bc_max)
                     bc_table_data.append([
                         label,
                         f"{bc_up:.3f}" if not np.isnan(bc_up) else "-",
                         "-",
                         "-"
                     ])
+                    if not np.isnan(bc_up):
+                        self.ax_pdos.axvline(bc_up, color=colors[idx], linestyle=':', linewidth=1.5, alpha=0.85)
                     
             elif spin_mode == "Spin Down Only":
-                self.ax_pdos.plot(self.plot_data['E_common'], -orb_data['DW_interp'][o_key], color=colors[idx], label=label, linewidth=1.5)
+                self.ax_pdos.plot(e_common, -orb_data['DW_interp'][o_key], color=colors[idx], label=label, linewidth=1.5)
                 if self.bc_active:
-                    bc_dn = calc_band_center(self.plot_data['E_common'], orb_data['DW_interp'][o_key], bc_min, bc_max)
+                    bc_dn = calc_band_center(e_common, orb_data['DW_interp'][o_key], bc_min, bc_max)
                     bc_table_data.append([
                         label,
                         "-",
                         f"{bc_dn:.3f}" if not np.isnan(bc_dn) else "-",
                         "-"
                     ])
+                    if not np.isnan(bc_dn):
+                        self.ax_pdos.axvline(bc_dn, color=colors[idx], linestyle=':', linewidth=1.5, alpha=0.85)
                 
         if show_global_total_overlay:
             g_data = self.plot_data['GlobalTotal']
@@ -663,13 +698,13 @@ class Mod8_PDOS(QWidget):
                     label_suffix = "Total" if ok == 'tot' else f"Total-{ok}"
                     
                     if spin_mode == "Spin Comparison (Both Up & Down)":
-                        self.ax_pdos.plot(self.plot_data['E_common'], g_data['UP_interp'][ok], color='black', label=label_suffix, linewidth=2.3)
-                        self.ax_pdos.plot(self.plot_data['E_common'], -g_data['DW_interp'][ok], color='black', label="_nolegend_", linewidth=2.3)
+                        self.ax_pdos.plot(e_common, g_data['UP_interp'][ok], color='black', label=label_suffix, linewidth=2.3)
+                        self.ax_pdos.plot(e_common, -g_data['DW_interp'][ok], color='black', label="_nolegend_", linewidth=2.3)
                         
                         if self.bc_active:
-                            bc_up = calc_band_center(self.plot_data['E_common'], g_data['UP_interp'][ok], bc_min, bc_max)
-                            bc_dn = calc_band_center(self.plot_data['E_common'], g_data['DW_interp'][ok], bc_min, bc_max)
-                            bc_tot = calc_band_center(self.plot_data['E_common'], g_data['UP_interp'][ok] + g_data['DW_interp'][ok], bc_min, bc_max)
+                            bc_up = calc_band_center(e_common, g_data['UP_interp'][ok], bc_min, bc_max)
+                            bc_dn = calc_band_center(e_common, g_data['DW_interp'][ok], bc_min, bc_max)
+                            bc_tot = calc_band_center(e_common, g_data['UP_interp'][ok] + g_data['DW_interp'][ok], bc_min, bc_max)
                             bc_table_data.append([
                                 label_suffix,
                                 f"{bc_up:.3f}" if not np.isnan(bc_up) else "-",
@@ -677,9 +712,9 @@ class Mod8_PDOS(QWidget):
                                 f"{bc_tot:.3f}" if not np.isnan(bc_tot) else "-"
                             ])
                     elif spin_mode == "Spin Up Only":
-                        self.ax_pdos.plot(self.plot_data['E_common'], g_data['UP_interp'][ok], color='black', label=label_suffix, linewidth=2.3)
+                        self.ax_pdos.plot(e_common, g_data['UP_interp'][ok], color='black', label=label_suffix, linewidth=2.3)
                         if self.bc_active:
-                            bc_up = calc_band_center(self.plot_data['E_common'], g_data['UP_interp'][ok], bc_min, bc_max)
+                            bc_up = calc_band_center(e_common, g_data['UP_interp'][ok], bc_min, bc_max)
                             bc_table_data.append([
                                 label_suffix,
                                 f"{bc_up:.3f}" if not np.isnan(bc_up) else "-",
@@ -687,9 +722,9 @@ class Mod8_PDOS(QWidget):
                                 "-"
                             ])
                     elif spin_mode == "Spin Down Only":
-                        self.ax_pdos.plot(self.plot_data['E_common'], -g_data['DW_interp'][ok], color='black', label=label_suffix, linewidth=2.3)
+                        self.ax_pdos.plot(e_common, -g_data['DW_interp'][ok], color='black', label=label_suffix, linewidth=2.3)
                         if self.bc_active:
-                            bc_dn = calc_band_center(self.plot_data['E_common'], g_data['DW_interp'][ok], bc_min, bc_max)
+                            bc_dn = calc_band_center(e_common, g_data['DW_interp'][ok], bc_min, bc_max)
                             bc_table_data.append([
                                 label_suffix,
                                 "-",
@@ -731,13 +766,13 @@ class Mod8_PDOS(QWidget):
             sd = orb_data['UP_interp'][o_key] - orb_data['DW_interp'][o_key]
             
             if is_density:
-                self.ax_mid.plot(self.plot_data['E_common'], sd, color=colors[idx], label=label, linewidth=1.5)
+                self.ax_mid.plot(e_common, sd, color=colors[idx], label=label, linewidth=1.5)
             else:
                 denom = orb_data['UP_interp'][o_key] + orb_data['DW_interp'][o_key]
-                pr = np.zeros_like(self.plot_data['E_common'])
+                pr = np.zeros_like(e_common)
                 mask = denom > (denom.max() * 1e-4)
                 pr[mask] = sd[mask] / denom[mask]
-                self.ax_mid.plot(self.plot_data['E_common'], pr, color=colors[idx], label=label, linewidth=1.5)
+                self.ax_mid.plot(e_common, pr, color=colors[idx], label=label, linewidth=1.5)
                 
         if show_global_total_overlay:
             for ok in overlay_keys:
@@ -745,28 +780,28 @@ class Mod8_PDOS(QWidget):
                     sd_g = g_data['UP_interp'][ok] - g_data['DW_interp'][ok]
                     label_suffix = "Total" if ok == 'tot' else f"Total-{ok}"
                     if is_density:
-                        self.ax_mid.plot(self.plot_data['E_common'], sd_g, color='black', label=label_suffix, linewidth=2.3)
+                        self.ax_mid.plot(e_common, sd_g, color='black', label=label_suffix, linewidth=2.3)
                     else:
                         denom_g = g_data['UP_interp'][ok] + g_data['DW_interp'][ok]
-                        pr_g = np.zeros_like(self.plot_data['E_common'])
+                        pr_g = np.zeros_like(e_common)
                         mask_g = denom_g > (denom_g.max() * 1e-4)
                         pr_g[mask_g] = sd_g[mask_g] / denom_g[mask_g]
-                        self.ax_mid.plot(self.plot_data['E_common'], pr_g, color='black', label=label_suffix, linewidth=2.3)
+                        self.ax_mid.plot(e_common, pr_g, color='black', label=label_suffix, linewidth=2.3)
 
         # --- 📊 3. Cumulative Electron Integration Layer ---
         for idx, (label, el_i, o_key, is_g) in enumerate(sanitized_queue):
             orb_data = self.plot_data['GlobalTotal'] if is_g else self.plot_data['Orbitals'][el_i]
             sd = orb_data['UP_interp'][o_key] - orb_data['DW_interp'][o_key]
-            int_p = cumulative_trapezoid(sd, self.plot_data['E_common'], initial=0)
-            self.ax_int.plot(self.plot_data['E_common'], int_p, color=colors[idx], label=label, linewidth=1.5)
+            int_p = cumulative_trapezoid(sd, e_common, initial=0)
+            self.ax_int.plot(e_common, int_p, color=colors[idx], label=label, linewidth=1.5)
             
         if show_global_total_overlay:
             for ok in overlay_keys:
                 if ok in g_data['UP_interp']:
                     sd_g = g_data['UP_interp'][ok] - g_data['DW_interp'][ok]
-                    int_g = cumulative_trapezoid(sd_g, self.plot_data['E_common'], initial=0)
+                    int_g = cumulative_trapezoid(sd_g, e_common, initial=0)
                     label_suffix = "Total" if ok == 'tot' else f"Total-{ok}"
-                    self.ax_int.plot(self.plot_data['E_common'], int_g, color='black', label=label_suffix, linewidth=2.3)
+                    self.ax_int.plot(e_common, int_g, color='black', label=label_suffix, linewidth=2.3)
 
         active_ax.legend(loc='center left', bbox_to_anchor=(1.02, 0.5), borderaxespad=0, fontsize=8)
 
@@ -778,10 +813,12 @@ class Mod8_PDOS(QWidget):
         for ax in [self.ax_pdos, self.ax_mid, self.ax_int]:
             ax.grid(True, linestyle='--', alpha=0.5)
             ax.axhline(0, color='gray', linewidth=0.8, alpha=0.7)
+            ax.axvline(0, color='gray', linestyle='--', linewidth=1.0, alpha=0.8) # 费米能级准线
             
-        self.ax_pdos.set_ylabel("DOS")
+        self.ax_pdos.set_xlabel(r"$E - E_F$ (eV)" if self.chk_fermi.isChecked() else "Energy (eV)")
+        self.ax_pdos.set_ylabel("DOS (states/eV)")
         self.ax_mid.set_ylabel("Value")
-        self.ax_int.set_xlabel("Energy (eV)")
+        self.ax_int.set_xlabel(r"$E - E_F$ (eV)" if self.chk_fermi.isChecked() else "Energy (eV)")
         self.ax_int.set_ylabel(r"$\Delta$N (e)")
         self.ax_int.set_title(r"Cumulative Net Spin Electrons ($\Delta$N)")
         

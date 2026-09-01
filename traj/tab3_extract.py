@@ -103,20 +103,13 @@ class Tab3_Extract(QWidget):
             if self.cell is not None:
                 self.btn_execute_ext.setEnabled(True)
 
-    # ================= ⚡ 核心安全增强层：带断言弹窗与全捕获网格的团簇导出 =================
     def batch_extract_polyhedra(self):
-        # 🛡️ 诊断拦截点 1：断言结构空间矩阵是否就位
         if self.coords is None:
-            QMessageBox.warning(self, "Data Uninitialized", 
-                                "Crystal structure matrix cache is empty!\n\n"
-                                "Please make sure to load a file via [1. Load External File] at the top of the dialog.")
+            QMessageBox.warning(self, "Data Uninitialized", "Crystal structure matrix cache is empty!")
             return
             
-        # 🛡️ 诊断拦截点 2：断言物理工作空间文件夹路径
         if not self.extraction_dir or not os.path.exists(self.extraction_dir):
-            QMessageBox.warning(self, "Workspace Workspace Error", 
-                                "Target destination directory is invalid or lost!\n\n"
-                                "Please click [📁 Choose / Create Folder] to re-specify a workspace.")
+            QMessageBox.warning(self, "Workspace Error", "Target destination directory is invalid!")
             return
             
         try:
@@ -126,13 +119,11 @@ class Tab3_Extract(QWidget):
             
             self.txt_ext_log.clear()
             self.txt_ext_log.append(f"[*] Initializing Polyhedron Slicing Core...")
-            self.txt_ext_log.append(f"    -> Center: {c_elem} | Ligand: {l_elem_filter} | Cutoff: {cutoff:.2f} A")
-            self.txt_ext_log.append(f"    -> Destination workspace: {self.extraction_dir}\n" + "-"*60)
+            self.txt_ext_log.append(f"    -> Center: {c_elem} | Ligand: {l_elem_filter} | Cutoff: {cutoff:.2f} A\n" + "-"*60)
             
             center_indices = np.where(self.elements == c_elem)[0]
             if len(center_indices) == 0:
-                self.txt_ext_log.append(f"[!] Warning: No center atoms found matching element type: '{c_elem}'.")
-                QMessageBox.information(self, "Execution Finished", f"Finished with 0 results. No center atoms found for element: {c_elem}")
+                self.txt_ext_log.append(f"[!] Warning: No center atoms found for: '{c_elem}'.")
                 return
 
             inv_cell = np.linalg.inv(self.cell)
@@ -158,12 +149,12 @@ class Tab3_Extract(QWidget):
                     dist = np.linalg.norm(cart_vec)
                     
                     if dist <= cutoff:
+                        # 团簇绝对连续坐标（以中心原子为基准展开，避免跨边界割裂）
                         cluster_ligand_coords.append(c_pos + cart_vec)
                         cluster_ligand_elems.append(el)
                         
                 cn = len(cluster_ligand_elems)
-                if cn == 0:
-                    continue
+                if cn == 0: continue
                     
                 cn_counters[cn] = cn_counters.get(cn, 0) + 1
                 seq_id = cn_counters[cn]
@@ -200,13 +191,10 @@ class Tab3_Extract(QWidget):
                 self.txt_ext_log.append(f"[+] Exported: {filename} -> Center: {c_label} ({cn}-Coordinated Polyhedron)")
                 total_exported += 1
                 
-            self.txt_ext_log.append("-"*60 + f"\n[SUCCESS] Batch extraction complete. Total {total_exported} standalone polyhedrons generated!")
-            QMessageBox.information(self, "Success", f"Batch execution successful!\nTotal {total_exported} polyhedral cluster POSCARS written to target directory.")
+            self.txt_ext_log.append("-"*60 + f"\n[SUCCESS] Batch extraction complete. Total {total_exported} polyhedra exported!")
+            QMessageBox.information(self, "Success", f"Batch execution successful!\nTotal {total_exported} clusters written to target directory.")
             
         except Exception as e:
-            # 🛡️ 崩溃网格：任何数据流错误都会在这里被强制弹窗捕获
             import traceback
             err_msg = traceback.format_exc()
-            QMessageBox.critical(self, "Extraction Core Error", 
-                                 f"An unexpected exception occurred inside the slicing engine:\n\n{str(e)}\n\n"
-                                 f"Detailed Backtrace:\n{err_msg}")
+            QMessageBox.critical(self, "Extraction Core Error", f"{str(e)}\n\n{err_msg}")

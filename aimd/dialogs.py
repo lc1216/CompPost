@@ -5,14 +5,13 @@ from PyQt6.QtWidgets import (QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton,
                              QDoubleSpinBox, QSpinBox, QDialog, QListWidget, 
                              QAbstractItemView, QDialogButtonBox)
 
-# 导入外部核心工具
 from core_utils import CV_Utils
 
 class ExportDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Export Data Selection")
-        self.resize(420, 320)
+        self.resize(460, 360)
         
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("Select data to export (Ctrl/Shift to multi-select):"))
@@ -20,13 +19,15 @@ class ExportDialog(QDialog):
         self.list_widget = QListWidget()
         self.list_widget.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.list_widget.addItems([
-            "1. MSD (Total & a,b,c Components) & Linear Fit",
+            "1. MSD (Total, a/b/c & Collective) & Linear Fits",
             "2. RMSD (Total & a,b,c Components) & Radius of Gyration (Rg)",
             "3. RMSF (Total & a,b,c Components) per Atom",
-            "4. Physicochemical Report",
+            "4. Physicochemical Report (D, Haven Ratio, η, B-factor)",
             "5. FEL Landscapes (Density & Energy)",
             "6. PCA Landscapes (Density & Energy)",
-            "7. 🌟 Export Current Preview Data Only"
+            "7. 🌟 Export Current Preview Data Only",
+            "8. Phonon VDOS & VACF Spectrum",
+            "9. 📦 Dynamic Polyhedral Volume, Strain & Distortion Time Series"
         ])
         layout.addWidget(self.list_widget)
         

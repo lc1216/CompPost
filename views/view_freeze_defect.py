@@ -1,15 +1,15 @@
 import os
 import random
+import numpy as np
+from collections import defaultdict
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, 
                              QPushButton, QLabel, QTextEdit, QFileDialog, 
                              QMessageBox, QGroupBox, QComboBox, QDoubleSpinBox, QSpinBox)
-# 🛠️ 关键修正：重新定向核心转换工具包
 from core_utils import CV_Utils
 
 class Mod3_Freeze(QWidget):
     def __init__(self, tab_left: QWidget, tab_right: QWidget):
         super().__init__()
-        
         self.source_lines = []
         self.export_lines = []
         self.elem_list = []
@@ -20,18 +20,38 @@ class Mod3_Freeze(QWidget):
         self.pending_del_indices = []
         self.pending_del_elem_idx = 0
         self.pending_del_num = 0
+        self.current_cell = None
         
         self.init_ui(tab_left, tab_right)
 
     def init_ui(self, tab_left: QWidget, tab_right: QWidget):
         layout_left = QVBoxLayout(tab_left)
-        layout_left.setSpacing(12) 
+        layout_left.setSpacing(10) 
         
-        self.btn_load = QPushButton("📂 Load POSCAR or .inp")
+        self.btn_load = QPushButton("📂 Load POSCAR, CIF or .inp")
         self.btn_load.clicked.connect(self.load_file)
         self.lbl_file = QLabel("Not Loaded")
         
-        gb_freeze = QGroupBox("🧊 1. Spatial Freeze")
+        # 🌟 空间群与晶系解析显示栏
+        self.lbl_spg = QLabel("Spacegroup: N/A")
+        self.lbl_spg.setStyleSheet("color: #4da6ff; font-weight: bold;")
+
+        # 🌟 1. 超胞扩胞矩阵
+        gb_super = QGroupBox("🌱 1. Supercell Expansion (Nx, Ny, Nz)")
+        lay_super = QGridLayout()
+        self.spin_sc_x = QSpinBox(); self.spin_sc_x.setRange(1, 10); self.spin_sc_x.setValue(1)
+        self.spin_sc_y = QSpinBox(); self.spin_sc_y.setRange(1, 10); self.spin_sc_y.setValue(1)
+        self.spin_sc_z = QSpinBox(); self.spin_sc_z.setRange(1, 10); self.spin_sc_z.setValue(1)
+        lay_super.addWidget(QLabel("Nx:"), 0, 0); lay_super.addWidget(self.spin_sc_x, 0, 1)
+        lay_super.addWidget(QLabel("Ny:"), 0, 2); lay_super.addWidget(self.spin_sc_y, 0, 3)
+        lay_super.addWidget(QLabel("Nz:"), 0, 4); lay_super.addWidget(self.spin_sc_z, 0, 5)
+        self.btn_exec_sc = QPushButton("✨ Expand Supercell")
+        self.btn_exec_sc.clicked.connect(self.calc_supercell)
+        lay_super.addWidget(self.btn_exec_sc, 1, 0, 1, 6)
+        gb_super.setLayout(lay_super)
+
+        # 2. 空间固定 (Spatial Freeze)
+        gb_freeze = QGroupBox("🧊 2. Spatial Freeze")
         lay_freeze = QGridLayout()
         lay_freeze.setSpacing(8)
         
@@ -62,7 +82,8 @@ class Mod3_Freeze(QWidget):
         lay_freeze.addWidget(self.btn_exec_freeze, 4, 0, 1, 2) 
         gb_freeze.setLayout(lay_freeze)
 
-        gb_defect = QGroupBox("✂️ 2. Random Deletion")
+        # 3. 随机缺陷删除 (Defect Generation)
+        gb_defect = QGroupBox("✂️ 3. Random Deletion")
         lay_defect = QGridLayout()
         lay_defect.setSpacing(8)
         
@@ -99,6 +120,8 @@ class Mod3_Freeze(QWidget):
 
         layout_left.addWidget(self.btn_load)
         layout_left.addWidget(self.lbl_file)
+        layout_left.addWidget(self.lbl_spg)
+        layout_left.addWidget(gb_super)
         layout_left.addWidget(gb_freeze)
         layout_left.addWidget(gb_defect)
         layout_left.addStretch()
@@ -136,6 +159,38 @@ class Mod3_Freeze(QWidget):
         fname, _ = QFileDialog.getOpenFileName(parent_window, "Select File", "", "All Files (*)")
         if not fname: return
         
+        ext = os.path.splitext(fname)[1].lower()
+        if ext == '.cif' or (ext != '.inp' and not fname.upper().endswith('INP')):
+            try:
+                cell, symbols, coords = CV_Utils.universal_read_structure(fname)
+                self.current_cell = cell
+                spg_str = CV_Utils.get_spacegroup_info(cell, list(symbols), coords)
+                self.lbl_spg.setText(f"Spacegroup: {spg_str}")
+                
+                unique_elems, counts = [], []
+                for s in symbols:
+                    if not unique_elems or s != unique_elems[-1]:
+                        unique_elems.append(s); counts.append(1)
+                    else:
+                        counts[-1] += 1
+                lines = [f"Imported from {os.path.basename(fname)}", "1.0"]
+                for row in cell: lines.append(f"  {row[0]:16.8f}  {row[1]:16.8f}  {row[2]:16.8f}")
+                lines.append("  " + "  ".join(unique_elems))
+                lines.append("  " + "  ".join(map(str, counts)))
+                lines.append("Cartesian")
+                for c in coords: lines.append(f"  {c[0]:16.8f}  {c[1]:16.8f}  {c[2]:16.8f}")
+                
+                self.source_lines = lines
+                self.is_inp = False
+                coord_start, _ = CV_Utils.findCoordStart(lines)
+                self.coord_start = coord_start - 1
+                self.elem_list = unique_elems
+                self.elem_counts = counts
+                self._sync_dropdowns(f"Universal ({sum(counts)} atoms)")
+                return
+            except Exception:
+                pass
+
         with open(fname, 'r', encoding='utf-8') as f:
             lines = [line.strip('\n') for line in f.readlines()]
             
@@ -149,50 +204,95 @@ class Mod3_Freeze(QWidget):
                 coord_end = next(i for i, l in enumerate(lines[coord_start:]) if '&END COORD' in l.upper()) + coord_start
                 coord_lines = lines[coord_start:coord_end]
                 
-                elems = []
-                counts = []
+                elems, counts = [], []
                 for line in coord_lines:
                     pts = line.strip().split()
                     if len(pts) < 4: continue
                     sym = pts[0]
                     if sym not in elems:
-                        elems.append(sym)
-                        counts.append(1)
+                        elems.append(sym); counts.append(1)
                     else:
                         counts[elems.index(sym)] += 1
                         
                 self.coord_start = coord_start
                 self.gb_preview.setTitle("INP Preview")
-                mode_str = "CP2K"
+                self.elem_list, self.elem_counts = elems, counts
+                self.lbl_spg.setText("Spacegroup: CP2K Coordinate Block")
+                self._sync_dropdowns("CP2K .inp")
             else:
-                line6_pts = lines[5].strip().split()
-                try:
-                    float(line6_pts[0])
-                    counts = [int(x) for x in line6_pts]
-                    elems = [f"Elem{i+1}" for i in range(len(counts))]
-                except ValueError:
-                    elems = line6_pts
-                    counts = [int(x) for x in lines[6].strip().split()]
-                    
-                coord_start, _ = CV_Utils.findCoordStart(lines)
-                self.coord_start = coord_start - 1 
+                pdata = CV_Utils.parsePOSCARFull(lines)
+                self.coord_start, _ = CV_Utils.findCoordStart(lines)
+                self.coord_start -= 1
+                self.elem_list = pdata['elements']
+                self.elem_counts = pdata['counts']
+                self.current_cell = pdata['lattice']
+                spg_str = CV_Utils.get_spacegroup_info(pdata['lattice'], pdata['symbols'], pdata['coords'])
+                self.lbl_spg.setText(f"Spacegroup: {spg_str}")
                 self.gb_preview.setTitle("POSCAR Preview")
-                mode_str = "POSCAR"
-
-            self.elem_list = elems
-            self.elem_counts = counts
-            
-            self.cb_freeze_elem.clear()
-            self.cb_freeze_elem.addItems(["- None -"] + elems)
-            self.cb_del_elem.clear()
-            self.cb_del_elem.addItems(["- None -"] + elems)
-            
-            self.lbl_file.setText(f"[{mode_str}] Loaded: {os.path.basename(fname)} ({sum(counts)} atoms)")
-            self.lbl_defect_status.setText("Original structure loaded.")
-            self._update_preview(lines)
+                self._sync_dropdowns("POSCAR")
             
         except Exception as e:
             QMessageBox.critical(parent_window, "Error", f"Parse error: {e}")
+
+    def _sync_dropdowns(self, mode_str):
+        self.cb_freeze_elem.clear()
+        self.cb_freeze_elem.addItems(["- None -"] + self.elem_list)
+        self.cb_del_elem.clear()
+        self.cb_del_elem.addItems(["- None -"] + self.elem_list)
+        
+        self.lbl_file.setText(f"[{mode_str}] Loaded ({sum(self.elem_counts)} atoms)")
+        self.lbl_defect_status.setText("Original structure loaded.")
+        self._update_preview(self.source_lines)
+
+    def calc_supercell(self):
+        if not self.source_lines or self.is_inp:
+            QMessageBox.warning(self, "Warning", "Supercell expansion requires POSCAR format.")
+            return
+        nx, ny, nz = self.spin_sc_x.value(), self.spin_sc_y.value(), self.spin_sc_z.value()
+        if nx == 1 and ny == 1 and nz == 1: return
+        try:
+            pdata = CV_Utils.parsePOSCARFull(self.source_lines)
+            lattice = pdata['lattice']
+            coords = pdata['coords']
+            symbols = pdata['symbols']
+            
+            new_lattice = np.array([lattice[0] * nx, lattice[1] * ny, lattice[2] * nz])
+            new_symbols, new_coords = [], []
+            
+            for ix in range(nx):
+                for iy in range(ny):
+                    for iz in range(nz):
+                        shift = ix * lattice[0] + iy * lattice[1] + iz * lattice[2]
+                        for sym, c in zip(symbols, coords):
+                            new_symbols.append(sym)
+                            new_coords.append(c + shift)
+            
+            grouped = defaultdict(list)
+            for s, c in zip(new_symbols, new_coords):
+                grouped[s].append(c)
+                
+            unique_elems = list(grouped.keys())
+            counts = [len(grouped[s]) for s in unique_elems]
+            
+            lines = [f"Supercell ({nx}x{ny}x{nz})", "1.0"]
+            for row in new_lattice: lines.append(f"  {row[0]:16.8f}  {row[1]:16.8f}  {row[2]:16.8f}")
+            lines.append("  " + "  ".join(unique_elems))
+            lines.append("  " + "  ".join(map(str, counts)))
+            lines.append("Cartesian")
+            for s in unique_elems:
+                for c in grouped[s]:
+                    lines.append(f"  {c[0]:16.8f}  {c[1]:16.8f}  {c[2]:16.8f}")
+                    
+            self.source_lines = lines
+            self.elem_list = unique_elems
+            self.elem_counts = counts
+            self.coord_start, _ = CV_Utils.findCoordStart(lines)
+            self.coord_start -= 1
+            self.current_cell = new_lattice
+            self._sync_dropdowns(f"Supercell {nx}x{ny}x{nz}")
+            QMessageBox.information(self, "Success", f"Supercell generated with {sum(counts)} atoms!")
+        except Exception as e:
+            QMessageBox.critical(self, "Error", f"Expansion failed: {e}")
 
     def calc_freeze(self):
         if not self.source_lines: return
@@ -283,7 +383,7 @@ class Mod3_Freeze(QWidget):
                 if 'Direct' in lines[coord_start - 1] or 'Cartesian' in lines[coord_start - 1]:
                     export_lines.append(lines[coord_start - 1])
                 else:
-                    export_lines.append(lines[8])
+                    export_lines.append('Cartesian')
                     
                 export_lines.extend(new_coord_lines)
                 self.export_lines = export_lines
@@ -351,17 +451,19 @@ class Mod3_Freeze(QWidget):
             export_lines[5] = "   " + "   ".join([elems[i] for i in valid_idx])
             export_lines[6] = "   " + "   ".join([str(counts[i]) for i in valid_idx])
             
+        self.source_lines = export_lines
         self.export_lines = export_lines
         self.pending_del_indices = []
         
-        self._update_preview(export_lines)
+        self._sync_dropdowns("Defected Structure")
         self.lbl_defect_status.setText("Deletion executed. Please export.")
         QMessageBox.information(self.txt_preview.window(), "Success", f"Successfully removed {del_num} atoms!")
 
     def export_file(self):
-        if not self.export_lines: return
+        lines = self.export_lines if self.export_lines else self.source_lines
+        if not lines: return
         ext = "inp" if self.is_inp else "vasp"
         fname, _ = QFileDialog.getSaveFileName(self.txt_preview.window(), "Export Structure", f"Structure_modified.{ext}", f"Structure (*.{ext})")
         if fname:
-            with open(fname, 'w', encoding='utf-8') as f: f.write("\n".join(self.export_lines))
+            with open(fname, 'w', encoding='utf-8') as f: f.write("\n".join(lines))
             QMessageBox.information(self.txt_preview.window(), "Success", "Export successful!")

@@ -9,7 +9,6 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 import matplotlib.pyplot as plt
 
-# 导入所有解耦的模块
 from core_utils import CV_Utils
 from aimd.dialogs import ExportDialog, SuperposeSetupDialog, OverlapFixDialog
 from aimd.worker import AIMDCalcWorker
@@ -34,19 +33,26 @@ class Mod6_AIMD(QWidget):
         self.init_ui(tab_left, tab_right)
 
     def init_ui(self, tab_left, tab_right):
+        # ================= 左侧控制面板布局 =================
         layout_left = QVBoxLayout(tab_left)
+        layout_left.setContentsMargins(5, 5, 5, 5)
+        
         gb_params = QGroupBox("Trajectory & Parameters")
         lay_l = QVBoxLayout()
+        lay_l.setSpacing(8)
         
         self.btn_xyz = QPushButton("📂 1. Load Trajectory (.xyz)")
         self.btn_xyz.clicked.connect(lambda: self.load_xyz())
         self.lbl_xyz = QLabel("Not Loaded")
+        
         self.btn_cell = QPushButton("📂 2. Load Lattice (.cell/.out)")
         self.btn_cell.clicked.connect(lambda: self.load_cell())
         self.lbl_cell = QLabel("Not Loaded")
+        
         self.btn_out = QPushButton("📂 3. Load Energy (.out)")
         self.btn_out.clicked.connect(lambda: self.load_out())
         self.lbl_out = QLabel("Not Loaded (Optional)")
+        
         self.btn_fix = QPushButton("🛠️ Fix Restart Overlap")
         self.btn_fix.setObjectName("btnWarning")
         self.btn_fix.clicked.connect(self.open_overlap_fix)
@@ -56,16 +62,15 @@ class Mod6_AIMD(QWidget):
         self.cb_elem = QComboBox(); self.cb_elem.addItem("- Wait -")
         lay_grid1.addWidget(self.cb_elem, 0, 1)
         lay_grid1.addWidget(QLabel("5. Time Step dt(fs):"), 1, 0)
-        # 将上限调整为 999999.0
         self.spin_dt = QDoubleSpinBox(); self.spin_dt.setRange(0.01, 999999.0); self.spin_dt.setValue(1.0)
         lay_grid1.addWidget(self.spin_dt, 1, 1)
         
         lay_grid2 = QGridLayout()
         lay_grid2.addWidget(QLabel("6. Temp T(K):"), 0, 0)
-        self.spin_T = QDoubleSpinBox(); self.spin_T.setRange(0, 5000); self.spin_T.setValue(300)
+        self.spin_T = QDoubleSpinBox(); self.spin_T.setRange(0, 5000); self.spin_T.setValue(600)
         lay_grid2.addWidget(self.spin_T, 0, 1)
         lay_grid2.addWidget(QLabel("7. Start Frame:"), 1, 0)
-        self.spin_start = QSpinBox(); self.spin_start.setRange(1, 999999); self.spin_start.setValue(1)
+        self.spin_start = QSpinBox(); self.spin_start.setRange(1, 999999); self.spin_start.setValue(100)
         lay_grid2.addWidget(self.spin_start, 1, 1)
         lay_grid2.addWidget(QLabel("End (0=Last):"), 2, 0)
         self.spin_end = QSpinBox(); self.spin_end.setRange(0, 999999); self.spin_end.setValue(0)
@@ -104,12 +109,17 @@ class Mod6_AIMD(QWidget):
         self.btn_export.setObjectName("btnSuccess")
         self.btn_export.clicked.connect(self.export_data)
         lay_l.addWidget(self.btn_calc); lay_l.addWidget(self.btn_export)
-        gb_params.setLayout(lay_l); layout_left.addWidget(gb_params)
+        gb_params.setLayout(lay_l)
+        layout_left.addWidget(gb_params)
 
         # ================= 右侧数据可视化面板 =================
         layout_right = QHBoxLayout(tab_right)
+        layout_right.setSpacing(12)
+        layout_right.setContentsMargins(5, 5, 5, 5)
+
         gb_plots = QGroupBox("Visualization & Plots")
-        lay_p_inner = QVBoxLayout()
+        lay_p_inner = QVBoxLayout(gb_plots)
+        lay_p_inner.setSpacing(6)
         
         lay_layout_ctrl = QHBoxLayout()
         self.cb_view_layout = QComboBox()
@@ -118,13 +128,27 @@ class Mod6_AIMD(QWidget):
         lay_layout_ctrl.addWidget(QLabel("Plot Layout:")); lay_layout_ctrl.addWidget(self.cb_view_layout); lay_layout_ctrl.addStretch()
         lay_p_inner.addLayout(lay_layout_ctrl)
         
-        self.fig_top = Figure(figsize=(5, 3), dpi=100); self.canvas_top = FigureCanvas(self.fig_top); self.ax_top = self.fig_top.add_subplot(111)
-        self.fig_bot = Figure(figsize=(5, 3), dpi=100); self.canvas_bot = FigureCanvas(self.fig_bot); self.ax_bot = self.fig_bot.add_subplot(111)
+        self.fig_top = Figure(figsize=(5.0, 3.2), dpi=100)
+        self.canvas_top = FigureCanvas(self.fig_top)
+        self.ax_top = self.fig_top.add_subplot(111)
+        
+        self.fig_bot = Figure(figsize=(5.0, 3.2), dpi=100)
+        self.canvas_bot = FigureCanvas(self.fig_bot)
+        self.ax_bot = self.fig_bot.add_subplot(111)
+        
         lay_p_inner.addWidget(self.canvas_top)
         
         lay_drop = QHBoxLayout()
+        lay_drop.setSpacing(6)
         self.cb_plot1 = QComboBox()
-        self.cb_plot1.addItems(['- Std Dynamics Plots -', 'Eq. RMSD', 'Eq. RMSF', 'Eq. Radius of Gyration (Rg)', 'Full RMSD', 'Full RMSF', 'Full Rg'])
+        self.cb_plot1.addItems([
+            '- Std Dynamics Plots -',
+            'Full RMSD', 'Full RMSF', 'Full Rg',
+            'Eq. RMSD', 'Eq. RMSF', 'Eq. Radius of Gyration (Rg)',
+            'Collective vs Tracer MSD',
+            'Velocity Autocorrelation (VACF)',
+            'Phonon VDOS Spectrum'
+        ])
         self.cb_plot2 = QComboBox()
         self.cb_plot2.addItems(['- FEL Landscapes -', '🎨 Eq. RMSD vs Energy', '🎨 Eq. Rg vs Energy', '🎨 Eq. RMSD vs Rg (Energy CMap)', '🎨 Full RMSD vs Energy', '🎨 Full Rg vs Energy', '🎨 Full RMSD vs Rg (Energy CMap)'])
         self.cb_plot3 = QComboBox()
@@ -137,24 +161,50 @@ class Mod6_AIMD(QWidget):
             lay_drop.addWidget(cb)
         self.cb_style.currentIndexChanged.connect(lambda: self.switch_plot(self.last_mode))
         lay_drop.addWidget(self.cb_style)
-        lay_p_inner.addLayout(lay_drop); lay_p_inner.addWidget(self.canvas_bot)
-        gb_plots.setLayout(lay_p_inner)
+        
+        lay_p_inner.addLayout(lay_drop)
+        lay_p_inner.addWidget(self.canvas_bot)
 
+        # 包含 Haven Ratio 与 Collective D_sigma 的完整指标面板
         gb_data = QGroupBox("Physicochemical Metrics")
-        lay_data = QVBoxLayout()
-        labels = ['Diff. Coeff. D (cm\u00b2/s):', 'Viscosity \u03b7 (cP):', 'Motion Index \u03b1:', 'Avg B-factor (\u00c5\u00b2):', 'Avg Gyration Rg (\u00c5):']
+        gb_data.setFixedWidth(250)
+        lay_data = QVBoxLayout(gb_data)
+        lay_data.setSpacing(6)
+        
+        labels = [
+            'D_total (cm\u00b2/s):',
+            'Collective D_\u03c3 (cm\u00b2/s):',
+            'Haven Ratio (H_R):',
+            'D_a (cm\u00b2/s):',
+            'D_b (cm\u00b2/s):',
+            'D_c (cm\u00b2/s):',
+            'Viscosity \u03b7 (cP):', 
+            'Motion Index \u03b1:', 
+            'Avg B-factor (\u00c5\u00b2):', 
+            'Avg Gyration Rg (\u00c5):'
+        ]
         self.metric_edits = {}
         
         for text in labels:
-            lay_data.addWidget(QLabel(text)); ed = QLineEdit("-"); ed.setReadOnly(True); ed.setObjectName("codePreview")
-            lay_data.addWidget(ed); self.metric_edits[text] = ed
-        lay_data.addStretch() 
-        gb_data.setLayout(lay_data)
-        layout_right.addWidget(gb_plots, 4); layout_right.addWidget(gb_data, 1)
+            lbl = QLabel(text)
+            lbl.setStyleSheet("font-weight: bold; font-size: 11px;")
+            lay_data.addWidget(lbl)
+            ed = QLineEdit("-")
+            ed.setReadOnly(True)
+            ed.setObjectName("codePreview")
+            lay_data.addWidget(ed)
+            self.metric_edits[text] = ed
+            
+        lay_data.addStretch()
+        layout_right.addWidget(gb_plots, 1)
+        layout_right.addWidget(gb_data, 0)
 
-        self.ax_top.set_title("Mean Square Displacement (MSD)"); self.ax_top.grid(True)
-        self.ax_bot.set_title("Root Mean Square Deviation (RMSD)"); self.ax_bot.grid(True)
-        self.fig_top.tight_layout(); self.fig_bot.tight_layout()
+        self.ax_top.set_title("Mean Square Displacement (MSD) & Crystal Axis Components")
+        self.ax_top.grid(True)
+        self.ax_bot.set_title("Root Mean Square Deviation (RMSD)")
+        self.ax_bot.grid(True)
+        self.fig_top.tight_layout()
+        self.fig_bot.tight_layout()
 
     def open_overlap_fix(self):
         dlg = OverlapFixDialog(self, self.window())
@@ -226,7 +276,8 @@ class Mod6_AIMD(QWidget):
             'raw_xyz': self.raw_xyz, 'xyz_headers': self.xyz_headers, 'idxXYZ': idxXYZ,
             'cell_data': self.cell_data, 'idxCELL': idxCELL, 'hasOut': hasOut, 'alignedEnergies': alignedEnergies,
             'targetElem': self.cb_elem.currentText(), 'dt_fs': self.spin_dt.value(), 'Temp_K': self.spin_T.value(),
-            'startFrame': self.spin_start.value(), 'endFrame': endFrame, 'comMode': self.cb_com.currentText()
+            'startFrame': self.spin_start.value(), 'endFrame': endFrame, 'comMode': self.cb_com.currentText(),
+            'ligandElem': 'O', 'polyCutoff': 3.0
         }
         self.btn_calc.setEnabled(False); self.worker = AIMDCalcWorker(params)
         self.worker.error.connect(lambda e: self._on_worker_error(e))
@@ -236,35 +287,65 @@ class Mod6_AIMD(QWidget):
         self.btn_calc.setEnabled(True); QMessageBox.critical(self, "Execution Error", err_msg)
 
     def _on_analysis_finished(self, result):
-        self.btn_calc.setEnabled(True); self.plot_data = result; self.plot_data['hasOut'] = bool(self.out_steps)
-        total_frames = len(result['time_ps_full']); start_val = self.spin_start.value(); end_val = self.spin_end.value()
+        self.btn_calc.setEnabled(True)
+        self.plot_data = result
+        self.plot_data['hasOut'] = bool(self.out_steps)
+        total_frames = len(result['time_ps_full'])
+        start_val = self.spin_start.value()
+        end_val = self.spin_end.value()
         if end_val <= 0 or end_val > total_frames: end_val = total_frames
-        self.plot_data['startFrame'] = start_val; self.plot_data['endFrame'] = end_val; self.plot_data['Temp_K'] = self.spin_T.value()
+        self.plot_data['startFrame'] = start_val
+        self.plot_data['endFrame'] = end_val
+        self.plot_data['Temp_K'] = self.spin_T.value()
 
-        self.metric_edits['Diff. Coeff. D (cm\u00b2/s):'].setText(f"{result['D_cm2s']:.2e}" if result['D_cm2s'] else "-")
+        # 刷新所有各向异性扩散率、集体扩散系数与 Haven Ratio
+        self.metric_edits['D_total (cm\u00b2/s):'].setText(f"{result['D_tot']:.2e}")
+        self.metric_edits['Collective D_\u03c3 (cm\u00b2/s):'].setText(f"{result['D_sigma']:.2e}")
+        self.metric_edits['Haven Ratio (H_R):'].setText(f"{result['Haven_Ratio']:.3f}")
+        self.metric_edits['D_a (cm\u00b2/s):'].setText(f"{result['D_a']:.2e}")
+        self.metric_edits['D_b (cm\u00b2/s):'].setText(f"{result['D_b']:.2e}")
+        self.metric_edits['D_c (cm\u00b2/s):'].setText(f"{result['D_c']:.2e}")
         self.metric_edits['Motion Index \u03b1:'].setText(f"{result['Alpha']:.3f}" if result['Alpha'] else "N/A")
         self.metric_edits['Viscosity \u03b7 (cP):'].setText(f"{result['Visc_cP']:.2f}" if result['Visc_cP'] else "\u221e (Solid)")
         self.metric_edits['Avg B-factor (\u00c5\u00b2):'].setText(f"{result['Avg_B']:.2f}")
         self.metric_edits['Avg Gyration Rg (\u00c5):'].setText(f"{result['Avg_Rg']:.3f}")
 
-        self.ax_top.clear(); elem_name = self.cb_elem.currentText()
-        self.ax_top.plot(result['time_ps_full'], result['msd_full'], color='#E0E0E0', lw=1.2, label='Total MSD (Full Path)')
-        self.ax_top.plot(result['time_ps_trunc'], result['msd_trunc'], color='black', lw=2.0, label='Total MSD (Truncated)')
-        self.ax_top.plot(result['time_ps_trunc'], result['msd_a_trunc'], color='#d62728', lw=1.8, label=f'{elem_name}-a axis')
-        self.ax_top.plot(result['time_ps_trunc'], result['msd_b_trunc'], color='#bcbd22', lw=1.8, label=f'{elem_name}-b axis')
-        self.ax_top.plot(result['time_ps_trunc'], result['msd_c_trunc'], color='#1f77b4', lw=1.8, label=f'{elem_name}-c axis')
-        if result['D_cm2s']: self.ax_top.plot(result['time_ps_trunc'], result['fit_msd_trunc'], 'k--', lw=1.2, label='Linear Fit (Total)')
+        # 顶部主图
+        self.ax_top.clear()
+        elem_name = self.cb_elem.currentText()
+        t_full = result['time_ps_full']
+        t_trunc = result['time_ps_trunc']
+        
+        self.ax_top.plot(t_full, result['msd_full'], color='#111827', lw=1.8, label='Total MSD')
+        self.ax_top.plot(t_full, result['msd_a_full'], color='#e11d48', lw=1.2, alpha=0.9, label=f'{elem_name}-a axis')
+        self.ax_top.plot(t_full, result['msd_b_full'], color='#ca8a04', lw=1.2, alpha=0.9, label=f'{elem_name}-b axis')
+        self.ax_top.plot(t_full, result['msd_c_full'], color='#2563eb', lw=1.2, alpha=0.9, label=f'{elem_name}-c axis')
+        
+        if len(t_trunc) > 2:
+            self.ax_top.plot(t_trunc, result['fit_msd_tot'], color='#111827', ls='--', lw=1.4, label='Fit Total')
+            self.ax_top.plot(t_trunc, result['fit_msd_a'], color='#e11d48', ls='--', lw=1.2, label='Fit a')
+            self.ax_top.plot(t_trunc, result['fit_msd_b'], color='#ca8a04', ls='--', lw=1.2, label='Fit b')
+            self.ax_top.plot(t_trunc, result['fit_msd_c'], color='#2563eb', ls='--', lw=1.2, label='Fit c')
+            
         self.ax_top.set_title("Mean Square Displacement (MSD) & Crystal Axis Components")
-        self.ax_top.set_xlabel("Time (ps)"); self.ax_top.set_ylabel("MSD (\u00c5\u00b2)")
-        self.ax_top.legend(loc='upper left'); self.ax_top.grid(True)
-        self.fig_top.tight_layout(); self.canvas_top.draw()
-        self.switch_plot(self.cb_plot1.currentText())
+        self.ax_top.set_xlabel("Time (ps)")
+        self.ax_top.set_ylabel(r"MSD ($\mathrm{\AA}^2$)")
+        self.ax_top.legend(loc='upper left', ncol=2, fontsize=7.5)
+        self.ax_top.grid(True, linestyle='--', alpha=0.5)
+        self.fig_top.tight_layout()
+        self.canvas_top.draw()
+        
+        self.switch_plot('Full RMSD')
 
     def switch_plot(self, mode):
         if not mode or mode.startswith('-'): return
         pd = self.plot_data
         if not pd or pd.get('time_ps_full') is None: return
-        self.last_mode = mode; fig = self.fig_bot; fig.clf(); ax = fig.add_subplot(111); elem_name = self.cb_elem.currentText()
+        self.last_mode = mode
+        fig = self.fig_bot
+        fig.clf()
+        ax = fig.add_subplot(111)
+        elem_name = self.cb_elem.currentText()
         
         def do_fel_plot(x, y, c, xlab, ylab, is_energy_cmap=False):
             style = self.cb_style.currentText(); T = pd.get('Temp_K', 300)
@@ -279,15 +360,31 @@ class Mod6_AIMD(QWidget):
                 elif '3D Line Proj.' in style: AIMDPlotter.plot_3d_line_projections_fel(fig, ax, x, y, xlab, ylab, T)
                 elif '1D Profile' in style: AIMDPlotter.plot_1d_profile_fel(fig, ax, x, xlab, T)
         
-        if '🎨' in mode or '✨' in mode:
-            if not pd.get('hasOut'): ax.set_title("⚠️ Energy (.out) not loaded. Cannot plot FEL!")
+        if 'Collective vs Tracer' in mode or 'Haven' in mode:
+            AIMDPlotter.plot_haven_comparison(
+                fig, ax, 
+                pd['time_ps_trunc'], 
+                pd['msd_trunc'], 
+                pd['msd_col_trunc'], 
+                pd['fit_msd_tot'], 
+                pd['fit_msd_col'], 
+                pd.get('Haven_Ratio', 1.0), 
+                elem_name
+            )
+        elif 'Velocity Autocorrelation' in mode or 'VACF' in mode:
+            AIMDPlotter.plot_vacf(fig, ax, pd['time_vacf_ps'], pd['vacf'], elem_name)
+        elif 'Phonon VDOS' in mode:
+            AIMDPlotter.plot_vdos(fig, ax, pd['freq_cm'], pd['vdos'], elem_name)
+        elif '🎨' in mode or '✨' in mode:
+            if not pd.get('hasOut'):
+                ax.set_title("⚠️ Energy (.out) not loaded. Cannot plot FEL!")
             else:
-                if 'Eq. RMSD vs Energy' in mode: do_fel_plot(pd['rmsd_trunc'], pd['energies_trunc'], None, 'Eq. RMSD (\u00c5)', 'Relative Energy (eV)')
-                elif 'Eq. Rg vs Energy' in mode: do_fel_plot(pd['rg_trunc'], pd['energies_trunc'], None, 'Eq. Rg (\u00c5)', 'Relative Energy (eV)')
-                elif 'Eq. RMSD vs Rg' in mode: do_fel_plot(pd['rmsd_trunc'], pd['rg_trunc'], pd['energies_trunc'], 'Eq. RMSD (\u00c5)', 'Eq. Rg (\u00c5)', True)
-                elif 'Full RMSD vs Energy' in mode: do_fel_plot(pd['rmsd_full'], pd['energies_full'], None, 'Full RMSD (\u00c5)', 'Relative Energy (eV)')
-                elif 'Full Rg vs Energy' in mode: do_fel_plot(pd['rg_full'], pd['energies_full'], None, 'Full Rg (\u00c5)', 'Relative Energy (eV)')
-                elif 'Full RMSD vs Rg' in mode: do_fel_plot(pd['rmsd_full'], pd['rg_full'], pd['energies_full'], 'Full RMSD (\u00c5)', 'Full Rg (\u00c5)', True)
+                if 'Eq. RMSD vs Energy' in mode: do_fel_plot(pd['rmsd_trunc'], pd['energies_trunc'], None, 'Eq. RMSD (Å)', 'Relative Energy (eV)')
+                elif 'Eq. Rg vs Energy' in mode: do_fel_plot(pd['rg_trunc'], pd['energies_trunc'], None, 'Eq. Rg (Å)', 'Relative Energy (eV)')
+                elif 'Eq. RMSD vs Rg' in mode: do_fel_plot(pd['rmsd_trunc'], pd['rg_trunc'], pd['energies_trunc'], 'Eq. RMSD (Å)', 'Eq. Rg (Å)', True)
+                elif 'Full RMSD vs Energy' in mode: do_fel_plot(pd['rmsd_full'], pd['energies_full'], None, 'Full RMSD (Å)', 'Relative Energy (eV)')
+                elif 'Full Rg vs Energy' in mode: do_fel_plot(pd['rg_full'], pd['energies_full'], None, 'Full Rg (Å)', 'Relative Energy (eV)')
+                elif 'Full RMSD vs Rg' in mode: do_fel_plot(pd['rmsd_full'], pd['rg_full'], pd['energies_full'], 'Full RMSD (Å)', 'Full Rg (Å)', True)
                 elif 'Eq. PC1 vs Energy' in mode: do_fel_plot(pd['pc1_trunc'], pd['energies_trunc'], None, 'PC1', 'Relative Energy (eV)')
                 elif 'Eq. PC2 vs Energy' in mode: do_fel_plot(pd['pc2_trunc'], pd['energies_trunc'], None, 'PC2', 'Relative Energy (eV)')
                 elif 'Eq. PC1 vs PC2' in mode: do_fel_plot(pd['pc1_trunc'], pd['pc2_trunc'], pd['energies_trunc'], 'PC1', 'PC2', True)
@@ -296,52 +393,74 @@ class Mod6_AIMD(QWidget):
                 elif 'Full PC1 vs PC2' in mode: do_fel_plot(pd['pc1_full'], pd['pc2_full'], pd['energies_full'], 'Full PC1', 'Full PC2', True)
         else:
             if 'Full RMSD' in mode:
-                ax.plot(pd['time_ps_full'], pd['rmsd_full'], color='black', lw=2, label='Total RMSD')
-                ax.plot(pd['time_ps_full'], pd['rmsd_a_full'], color='#d62728', lw=1.2, alpha=0.8, label=f'{elem_name}-a axis')
-                ax.plot(pd['time_ps_full'], pd['rmsd_b_full'], color='#bcbd22', lw=1.2, alpha=0.8, label=f'{elem_name}-b axis')
-                ax.plot(pd['time_ps_full'], pd['rmsd_c_full'], color='#1f77b4', lw=1.2, alpha=0.8, label=f'{elem_name}-c axis')
-                ax.set_title("Full RMSD & Crystal Axis Components"); ax.set_xlabel("Time (ps)"); ax.set_ylabel("RMSD (\u00c5)"); ax.legend(loc='best')
+                t = pd['time_ps_full']
+                ax.plot(t, pd['rmsd_full'], color='#111827', lw=1.8, label='Total RMSD')
+                ax.plot(t, pd['rmsd_a_full'], color='#e11d48', lw=1.2, label=f'{elem_name}-a axis')
+                ax.plot(t, pd['rmsd_b_full'], color='#ca8a04', lw=1.2, label=f'{elem_name}-b axis')
+                ax.plot(t, pd['rmsd_c_full'], color='#2563eb', lw=1.2, label=f'{elem_name}-c axis')
+                ax.set_title("Full RMSD & Crystal Axis Components")
+                ax.set_xlabel("Time (ps)")
+                ax.set_ylabel(r"RMSD ($\mathrm{\AA}$)")
+                ax.legend(loc='upper left', fontsize=8)
             elif 'Eq. RMSD' in mode:
-                ax.plot(pd['time_ps_trunc'], pd['rmsd_trunc'], color='black', lw=2.5, label='Total RMSD')
-                ax.plot(pd['time_ps_trunc'], pd['rmsd_a_trunc'], color='#d62728', lw=1.8, label=f'{elem_name}-a axis')
-                ax.plot(pd['time_ps_trunc'], pd['rmsd_b_trunc'], color='#bcbd22', lw=1.8, label=f'{elem_name}-b axis')
-                ax.plot(pd['time_ps_trunc'], pd['rmsd_c_trunc'], color='#1f77b4', lw=1.8, label=f'{elem_name}-c axis')
-                ax.set_title("Equilibrated RMSD & Crystal Axis Components"); ax.set_xlabel("Time (ps)"); ax.set_ylabel("RMSD (\u00c5)"); ax.legend(loc='best')
+                t = pd['time_ps_trunc']
+                ax.plot(t, pd['rmsd_trunc'], color='#111827', lw=1.8, label='Total RMSD (Eq.)')
+                ax.plot(t, pd['rmsd_a_trunc'], color='#e11d48', lw=1.2, label=f'{elem_name}-a axis')
+                ax.plot(t, pd['rmsd_b_trunc'], color='#ca8a04', lw=1.2, label=f'{elem_name}-b axis')
+                ax.plot(t, pd['rmsd_c_trunc'], color='#2563eb', lw=1.2, label=f'{elem_name}-c axis')
+                ax.set_title("Equilibrated RMSD & Crystal Axis Components")
+                ax.set_xlabel("Time (ps)")
+                ax.set_ylabel(r"RMSD ($\mathrm{\AA}$)")
+                ax.legend(loc='upper left', fontsize=8)
             elif 'Eq. RMSF' in mode:
                 indices = np.arange(1, len(pd['rmsf_trunc']) + 1)
-                st1 = ax.stem(indices, pd['rmsf_a_trunc'], linefmt='-', markerfmt='o', basefmt=' ', label=f'{elem_name}-a axis')
-                plt.setp(st1.stemlines, color='#d62728'); plt.setp(st1.markerline, color='#d62728')
-                st2 = ax.stem(indices, pd['rmsf_b_trunc'], linefmt='-', markerfmt='o', basefmt=' ', label=f'{elem_name}-b axis')
-                plt.setp(st2.stemlines, color='#bcbd22'); plt.setp(st2.markerline, color='#bcbd22')
-                st3 = ax.stem(indices, pd['rmsf_c_trunc'], linefmt='-', markerfmt='o', basefmt=' ', label=f'{elem_name}-c axis')
-                plt.setp(st3.stemlines, color='#1f77b4'); plt.setp(st3.markerline, color='#1f77b4')
-                ax.plot(indices, pd['rmsf_trunc'], color='black', marker='x', ls='--', lw=1.0, alpha=0.7, label='Total RMSF')
-                ax.set_title("Equilibrated RMSF & Crystal Axis Components"); ax.set_xlabel("Atom Index"); ax.set_ylabel("RMSF (\u00c5)"); ax.legend(loc='upper right')
+                st1 = ax.stem(indices, pd['rmsf_a_trunc'], linefmt='-', markerfmt='o', basefmt=' ', label=f'{elem_name}-a')
+                plt.setp(st1.stemlines, color='#e11d48'); plt.setp(st1.markerline, color='#e11d48')
+                st2 = ax.stem(indices, pd['rmsf_b_trunc'], linefmt='-', markerfmt='o', basefmt=' ', label=f'{elem_name}-b')
+                plt.setp(st2.stemlines, color='#ca8a04'); plt.setp(st2.markerline, color='#ca8a04')
+                st3 = ax.stem(indices, pd['rmsf_c_trunc'], linefmt='-', markerfmt='o', basefmt=' ', label=f'{elem_name}-c')
+                plt.setp(st3.stemlines, color='#2563eb'); plt.setp(st3.markerline, color='#2563eb')
+                ax.plot(indices, pd['rmsf_trunc'], color='black', marker='x', ls='--', lw=1.0, alpha=0.7, label='Total')
+                ax.set_title("Equilibrated RMSF & Components")
+                ax.set_xlabel("Atom Index")
+                ax.set_ylabel(r"RMSF ($\mathrm{\AA}$)")
+                ax.legend(loc='upper right', fontsize=8)
             elif 'Full RMSF' in mode:
                 indices = np.arange(1, len(pd['rmsf_full']) + 1)
-                st1 = ax.stem(indices, pd['rmsf_a_full'], linefmt='-', markerfmt='o', basefmt=' ', label=f'{elem_name}-a axis')
-                plt.setp(st1.stemlines, color='#d62728'); plt.setp(st1.markerline, color='#d62728')
-                st2 = ax.stem(indices, pd['rmsf_b_full'], linefmt='-', markerfmt='o', basefmt=' ', label=f'{elem_name}-b axis')
-                plt.setp(st2.stemlines, color='#bcbd22'); plt.setp(st2.markerline, color='#bcbd22')
-                st3 = ax.stem(indices, pd['rmsf_c_full'], linefmt='-', markerfmt='o', basefmt=' ', label=f'{elem_name}-c axis')
-                plt.setp(st3.stemlines, color='#1f77b4'); plt.setp(st3.markerline, color='#1f77b4')
-                ax.plot(indices, pd['rmsf_full'], color='black', marker='x', ls='--', lw=1.0, alpha=0.7, label='Total RMSF')
-                ax.set_title("Full RMSF & Crystal Axis Components"); ax.set_xlabel("Atom Index"); ax.set_ylabel("RMSF (\u00c5)"); ax.legend(loc='upper right')
+                st1 = ax.stem(indices, pd['rmsf_a_full'], linefmt='-', markerfmt='o', basefmt=' ', label=f'{elem_name}-a')
+                plt.setp(st1.stemlines, color='#e11d48'); plt.setp(st1.markerline, color='#e11d48')
+                st2 = ax.stem(indices, pd['rmsf_b_full'], linefmt='-', markerfmt='o', basefmt=' ', label=f'{elem_name}-b')
+                plt.setp(st2.stemlines, color='#ca8a04'); plt.setp(st2.markerline, color='#ca8a04')
+                st3 = ax.stem(indices, pd['rmsf_c_full'], linefmt='-', markerfmt='o', basefmt=' ', label=f'{elem_name}-c')
+                plt.setp(st3.stemlines, color='#2563eb'); plt.setp(st3.markerline, color='#2563eb')
+                ax.plot(indices, pd['rmsf_full'], color='black', marker='x', ls='--', lw=1.0, alpha=0.7, label='Total')
+                ax.set_title("Full RMSF & Components")
+                ax.set_xlabel("Atom Index")
+                ax.set_ylabel(r"RMSF ($\mathrm{\AA}$)")
+                ax.legend(loc='upper right', fontsize=8)
             elif 'Eq. Radius of Gyration' in mode:
-                ax.plot(pd['time_ps_trunc'], pd['rg_trunc'], color='#333333', lw=2, label='Rg (Total)')
-                ax.plot(pd['time_ps_trunc'], pd['rgx_trunc'], color='#cc3333', lw=1.5, label='Rg_X')
-                ax.plot(pd['time_ps_trunc'], pd['rgy_trunc'], color='#33cc33', lw=1.5, label='Rg_Z')
-                ax.plot(pd['time_ps_trunc'], pd['rgz_trunc'], color='#3333cc', lw=1.5, label='Rg_Z')
-                ax.set_title("Equilibrated Rg & Components"); ax.set_xlabel("Time (ps)"); ax.set_ylabel("Rg (\u00c5)"); ax.legend(loc='best')
+                ax.plot(pd['time_ps_trunc'], pd['rg_trunc'], color='#111827', lw=1.8, label='Rg (Total)')
+                ax.plot(pd['time_ps_trunc'], pd['rgx_trunc'], color='#e11d48', lw=1.2, label='Rg_X')
+                ax.plot(pd['time_ps_trunc'], pd['rgy_trunc'], color='#ca8a04', lw=1.2, label='Rg_Y')
+                ax.plot(pd['time_ps_trunc'], pd['rgz_trunc'], color='#2563eb', lw=1.2, label='Rg_Z')
+                ax.set_title("Equilibrated Rg & Components")
+                ax.set_xlabel("Time (ps)")
+                ax.set_ylabel(r"Rg ($\mathrm{\AA}$)")
+                ax.legend(loc='best', fontsize=8)
             elif 'Full Rg' in mode:
-                ax.plot(pd['time_ps_full'], pd['rg_full'], color='#333333', lw=2, label='Rg (Total)')
-                ax.plot(pd['time_ps_full'], pd['rgx_full'], color='#cc3333', lw=1.5, label='Rg_X')
-                ax.plot(pd['time_ps_full'], pd['rgy_full'], color='#33cc33', lw=1.5, label='Rg_Y')
-                ax.plot(pd['time_ps_full'], pd['rgz_full'], color='#3333cc', lw=1.5, label='Rg_Z')
-                ax.set_title("Full Rg & Components"); ax.set_xlabel("Time (ps)"); ax.set_ylabel("Rg (\u00c5)"); ax.legend(loc='best')
+                ax.plot(pd['time_ps_full'], pd['rg_full'], color='#111827', lw=1.8, label='Rg (Total)')
+                ax.plot(pd['time_ps_full'], pd['rgx_full'], color='#e11d48', lw=1.2, label='Rg_X')
+                ax.plot(pd['time_ps_full'], pd['rgy_full'], color='#ca8a04', lw=1.2, label='Rg_Y')
+                ax.plot(pd['time_ps_full'], pd['rgz_full'], color='#2563eb', lw=1.2, label='Rg_Z')
+                ax.set_title("Full Rg & Components")
+                ax.set_xlabel("Time (ps)")
+                ax.set_ylabel(r"Rg ($\mathrm{\AA}$)")
+                ax.legend(loc='best', fontsize=8)
 
-        if len(fig.axes) > 0 and fig.axes[0].name != '3d': fig.axes[0].grid(True)
-        fig.tight_layout(); self.canvas_bot.draw()
+        if len(fig.axes) > 0 and fig.axes[0].name != '3d':
+            fig.axes[0].grid(True, linestyle='--', alpha=0.5)
+        fig.tight_layout()
+        self.canvas_bot.draw()
 
     def handle_unified_generation(self):
         if 'CHGCAR' in self.cb_super.currentText(): self.export_density_chgcar()
@@ -509,7 +628,6 @@ class Mod6_AIMD(QWidget):
         selected_idx = dlg.get_selected_indices()
         if not selected_idx: return
         
-        # 检查是否选择了需要能量数据 (hasOut) 的导出项
         if any(i in selected_idx for i in [4, 5]) and not pd.get('hasOut'): 
             QMessageBox.warning(self, "Warning", "Energy data (.out) is required for FEL/PCA exports.")
             return
@@ -518,7 +636,6 @@ class Mod6_AIMD(QWidget):
         if not out_dir: return
         T = pd.get('Temp_K', 300)
         
-        # 内部辅助函数：计算与绘图引擎完全一致的 2D 直方图概率密度
         def get_density(x, y):
             if x is None or y is None or len(x) == 0 or len(y) == 0:
                 return np.array([])
@@ -529,17 +646,21 @@ class Mod6_AIMD(QWidget):
         
         try:
             for choice in selected_idx:
-                if choice == 0:  # 1. MSD & Linear Fit
-                    with open(os.path.join(out_dir, '01_MD_MSD_and_Fit.txt'), 'w') as f:
-                        headers = ["Time_Full(ps)", "MSD_Full(A^2)", "MSD_a_Full", "MSD_b_Full", "MSD_c_Full", 
-                                   "Time_Eq(ps)", "MSD_Eq(A^2)", "MSD_a_Eq", "MSD_b_Eq", "MSD_c_Eq", "Fit_MSD_Eq"]
+                if choice == 0:
+                    with open(os.path.join(out_dir, '01_MD_MSD_and_Fits.txt'), 'w') as f:
+                        headers = [
+                            "Time_Full(ps)", "MSD_Full(A^2)", "MSD_a_Full", "MSD_b_Full", "MSD_c_Full", "MSD_Col_Full",
+                            "Time_Fit(ps)", "Fit_MSD_Total", "Fit_MSD_a", "Fit_MSD_b", "Fit_MSD_c", "Fit_MSD_Col"
+                        ]
                         f.write("\t".join(headers) + "\n")
-                        cols = [pd['time_ps_full'], pd['msd_full'], pd['msd_a_full'], pd['msd_b_full'], pd['msd_c_full'],
-                                pd['time_ps_trunc'], pd['msd_trunc'], pd['msd_a_trunc'], pd['msd_b_trunc'], pd['msd_c_trunc'], pd['fit_msd_trunc']]
+                        cols = [
+                            pd['time_ps_full'], pd['msd_full'], pd['msd_a_full'], pd['msd_b_full'], pd['msd_c_full'], pd['msd_col_full'],
+                            pd['time_ps_trunc'], pd['fit_msd_tot'], pd['fit_msd_a'], pd['fit_msd_b'], pd['fit_msd_c'], pd['fit_msd_col']
+                        ]
                         for row in itertools.zip_longest(*cols, fillvalue=""):
                             f.write("\t".join([f"{x:.6f}" if isinstance(x, (float, np.floating)) else str(x) for x in row]) + "\n")
 
-                elif choice == 1:  # 2. RMSD & Radius of Gyration (Rg)
+                elif choice == 1:
                     with open(os.path.join(out_dir, '02_MD_RMSD_and_Rg.txt'), 'w') as f:
                         headers = ["Time_Full(ps)", "RMSD_Full", "RMSD_a_Full", "RMSD_b_Full", "RMSD_c_Full", "Rg_Full", "Rg_x_Full", "Rg_y_Full", "Rg_z_Full",
                                    "Time_Eq(ps)", "RMSD_Eq", "RMSD_a_Eq", "RMSD_b_Eq", "RMSD_c_Eq", "Rg_Eq", "Rg_x_Eq", "Rg_y_Eq", "Rg_z_Eq"]
@@ -549,7 +670,7 @@ class Mod6_AIMD(QWidget):
                         for row in itertools.zip_longest(*cols, fillvalue=""):
                             f.write("\t".join([f"{x:.6f}" if isinstance(x, (float, np.floating)) else str(x) for x in row]) + "\n")
 
-                elif choice == 2:  # 3. RMSF per Atom
+                elif choice == 2:
                     with open(os.path.join(out_dir, '03_MD_RMSF.txt'), 'w') as f:
                         headers = ["Atom_Index", "RMSF_Full", "RMSF_a_Full", "RMSF_b_Full", "RMSF_c_Full", 
                                    "RMSF_Eq", "RMSF_a_Eq", "RMSF_b_Eq", "RMSF_c_Eq"]
@@ -560,25 +681,23 @@ class Mod6_AIMD(QWidget):
                         for row in zip(*cols):
                             f.write("\t".join([f"{x:.6f}" if isinstance(x, (float, np.floating)) else str(x) for x in row]) + "\n")
 
-                elif choice == 3:  # 4. Physicochemical Report
+                elif choice == 3:
                     with open(os.path.join(out_dir, '04_MD_PhysChem_Report.txt'), 'w') as f:
                         f.write("=== AIMD Physicochemical Properties Report ===\n")
                         f.write(f"Temperature T:\t{T:.1f} K\n")
                         f.write(f"Start Frame (Eq.):\t{pd.get('startFrame', 1)}\n")
                         f.write(f"End Frame:\t{pd.get('endFrame', len(pd['time_ps_full']))}\n")
                         f.write("-" * 45 + "\n")
-                        for label in ['Diff. Coeff. D (cm\u00b2/s):', 'Viscosity \u03b7 (cP):', 'Motion Index \u03b1:', 'Avg B-factor (\u00c5\u00b2):', 'Avg Gyration Rg (\u00c5):']:
+                        for label in ['D_total (cm\u00b2/s):', 'Collective D_\u03c3 (cm\u00b2/s):', 'Haven Ratio (H_R):', 'D_a (cm\u00b2/s):', 'D_b (cm\u00b2/s):', 'D_c (cm\u00b2/s):', 'Viscosity \u03b7 (cP):', 'Motion Index \u03b1:', 'Avg B-factor (\u00c5\u00b2):', 'Avg Gyration Rg (\u00c5):']:
                             val = self.metric_edits[label].text()
-                            clean_label = label.replace('\u00b2', '^2').replace('\u00c5', 'A').replace('\u03b7', 'eta').replace('\u03b1', 'alpha')
+                            clean_label = label.replace('\u00b2', '^2').replace('\u00c5', 'A').replace('\u03b7', 'eta').replace('\u03b1', 'alpha').replace('\u03c3', 'sigma')
                             f.write(f"{clean_label}\t{val}\n")
 
-                elif choice == 4:  # 5. FEL Landscapes
+                elif choice == 4:
                     with open(os.path.join(out_dir, '05_MD_FEL_Landscapes.txt'), 'w') as f:
                         headers = ["RMSD_Eq(A)", "Rg_Eq(A)", "Energy_Eq(eV)", "Dens_RMSD_E_Eq", "Dens_Rg_E_Eq",
                                    "RMSD_Full(A)", "Rg_Full(A)", "Energy_Full(eV)", "Dens_RMSD_E_Full", "Dens_Rg_E_Full"]
                         f.write("\t".join(headers) + "\n")
-                        
-                        # 计算平衡段和全段各自组合的 2D 密度
                         dens_rmsd_e_trunc = get_density(pd['rmsd_trunc'], pd['energies_trunc'])
                         dens_rg_e_trunc = get_density(pd['rg_trunc'], pd['energies_trunc'])
                         dens_rmsd_e_full = get_density(pd['rmsd_full'], pd['energies_full'])
@@ -589,13 +708,11 @@ class Mod6_AIMD(QWidget):
                         for row in itertools.zip_longest(*cols, fillvalue=""):
                             f.write("\t".join([f"{x:.6f}" if isinstance(x, (float, np.floating)) else str(x) for x in row]) + "\n")
 
-                elif choice == 5:  # 6. PCA Landscapes
+                elif choice == 5:
                     with open(os.path.join(out_dir, '06_MD_PCA_Landscapes.txt'), 'w') as f:
                         headers = ["PC1_Eq", "PC2_Eq", "Energy_Eq(eV)", "Dens_PC1_E_Eq", "Dens_PC2_E_Eq", "Dens_PC1_PC2_Eq",
                                    "PC1_Full", "PC2_Full", "Energy_Full(eV)", "Dens_PC1_E_Full", "Dens_PC2_E_Full", "Dens_PC1_PC2_Full"]
                         f.write("\t".join(headers) + "\n")
-                        
-                        # 计算 PCA 降维特征空间下的 2D 密度映射
                         dens_pc1_e_trunc = get_density(pd['pc1_trunc'], pd['energies_trunc'])
                         dens_pc2_e_trunc = get_density(pd['pc2_trunc'], pd['energies_trunc'])
                         dens_pc1_pc2_trunc = get_density(pd['pc1_trunc'], pd['pc2_trunc'])
@@ -609,11 +726,21 @@ class Mod6_AIMD(QWidget):
                         for row in itertools.zip_longest(*cols, fillvalue=""):
                             f.write("\t".join([f"{x:.6f}" if isinstance(x, (float, np.floating)) else str(x) for x in row]) + "\n")
                             
-                elif choice == 6:  # 7. Export Current Preview Data Only
+                elif choice == 6:
                     mode = self.last_mode
                     with open(os.path.join(out_dir, '07_MD_Current_Preview_Info.txt'), 'w') as f:
                         f.write(f"Active Preview Mode Plotted: {mode}\n")
-                        f.write("Please refer to data matrices 01 through 06 for the complete raw arrays associated with this plot.\n")
+
+                elif choice == 7:  # 8. Phonon VDOS & VACF
+                    with open(os.path.join(out_dir, '08_MD_VACF_and_VDOS.txt'), 'w') as f:
+                        f.write("=== Part 1: Velocity Autocorrelation Function (VACF) ===\n")
+                        f.write("Lag_Time(ps)\tNormalized_VACF\n")
+                        for t_v, v_val in zip(pd['time_vacf_ps'], pd['vacf']):
+                            f.write(f"{t_v:.6f}\t{v_val:.6f}\n")
+                        f.write("\n=== Part 2: Vibrational Density of States (VDOS) ===\n")
+                        f.write("Wavenumber(cm^-1)\tVDOS(arb_units)\n")
+                        for w, v in zip(pd['freq_cm'], pd['vdos']):
+                            f.write(f"{w:.4f}\t{v:.6e}\n")
 
             QMessageBox.information(self, "Success", "Selected data exported successfully for Origin!")
         except Exception as e: 

@@ -5,25 +5,29 @@ warnings.filterwarnings("ignore", category=UserWarning, module="MDAnalysis.*")
 
 import sys
 import matplotlib
-matplotlib.use('qtagg') # 必须放在所有其他库加载之前！
+matplotlib.use('qtagg') 
 
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QHBoxLayout, 
                              QVBoxLayout, QComboBox, QStackedWidget)
 from PyQt6.QtGui import QFont 
 
-# 导入各业务组件类
-from view_trajectory import Mod2_TrajExtract
-from view_freeze_defect import Mod3_Freeze
-from view_bvel import Mod5_BVEL
-from view_aimd import Mod6_AIMD
-from view_pdos import Mod8_PDOS
-from view_settings import Mod7_Settings
+# 📦 从 views 包导入全部 8 大独立业务模块
+from views import (
+    Mod2_TrajExtract,
+    Mod3_Freeze,
+    Mod5_BVEL,
+    Mod6_AIMD,
+    Mod8_PDOS,
+    Mod9_HopTrack,
+    Mod10_PolyStrain,
+    Mod7_Settings
+)
 
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("CP2K ↔ VASP Toolkit v6 (Pro Component Edition)")
-        self.resize(1450, 850)
+        self.setWindowTitle("CP2K ↔ VASP Toolkit Pro (Comprehensive Edition)")
+        self.resize(1520, 920)
 
         central_widget = QWidget()
         self.setCentralWidget(central_widget)
@@ -31,7 +35,7 @@ class MainWindow(QMainWindow):
 
         # ================= 左右布局划分 =================
         left_panel = QWidget()
-        left_panel.setMinimumWidth(400)
+        left_panel.setMinimumWidth(380)
         left_layout = QVBoxLayout(left_panel)
         left_layout.setContentsMargins(0, 0, 0, 0) 
         
@@ -48,12 +52,14 @@ class MainWindow(QMainWindow):
 
         # ================= 懒加载路由表 =================
         self.routes = [
-            {"name": "1. CP2K ↔ POSCAR (Trajectory Extraction)", "class": Mod2_TrajExtract, "instance": None},
-            {"name": "2. Spatial Freeze & Defect Generation", "class": Mod3_Freeze, "instance": None},
+            {"name": "1. CP2K ↔ POSCAR (Trajectory & Structures)", "class": Mod2_TrajExtract, "instance": None},
+            {"name": "2. Spatial Freeze, Supercell & Defect Studio", "class": Mod3_Freeze, "instance": None},
             {"name": "3. BVEL Energy Landscape Setup", "class": Mod5_BVEL, "instance": None},
-            {"name": "4. AIMD Dynamics Analysis (MSD/RMSD)", "class": Mod6_AIMD, "instance": None},
-            {"name": "5. SpinLab Quantum PDOS Analysis", "class": Mod8_PDOS, "instance": None},
-            {"name": "6. Settings & Appearance (Themes & Fonts)", "class": Mod7_Settings, "instance": None}
+            {"name": "4. AIMD Dynamics Analysis (MSD/RMSD/VDOS/Haven)", "class": Mod6_AIMD, "instance": None},
+            {"name": "5. SpinLab Quantum PDOS & Band Center", "class": Mod8_PDOS, "instance": None},
+            {"name": "6. Ion Hopping & Site Network Tracker", "class": Mod9_HopTrack, "instance": None},
+            {"name": "7. Dynamic Polyhedral Volume & Strain Tensor", "class": Mod10_PolyStrain, "instance": None},
+            {"name": "8. Settings & Appearance (Themes & Fonts)", "class": Mod7_Settings, "instance": None}
         ]
 
         self.pages_l = []
@@ -69,7 +75,7 @@ class MainWindow(QMainWindow):
 
         self.module_selector.currentIndexChanged.connect(self.switch_module)
 
-        # 🌟 核心升级点：主架构初始化启动时，全局直接加载 12号字 的 5. Nord (北欧极光冷蓝) 窗口主题
+        # 初始化 Nord 窗口主题
         Mod7_Settings.apply_settings("5. Nord (北欧极光冷蓝)", "Arial", 12, show_msg=False, parent_window=self)
         self.switch_module(0)
 
@@ -84,8 +90,6 @@ class MainWindow(QMainWindow):
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     app.setStyle("Fusion") 
-    
-    # 🌟 全局默认基础字号统一配置为 12 号 Arial 启动
     app.setFont(QFont("Arial", 12))
     
     window = MainWindow()

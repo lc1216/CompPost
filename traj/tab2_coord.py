@@ -79,8 +79,16 @@ class Tab2_Coord(QWidget):
         self.btn_calc_coord.clicked.connect(self.calculate_coordination)
         lay_struct.addWidget(self.btn_calc_coord)
         lay_left.addWidget(gb_struct)
+
+        # 🌟 多面体畸变指标定量展示面板
+        gb_distortion = QGroupBox("✨ 2. Distortion Metrics")
+        lay_distortion = QVBoxLayout(gb_distortion)
+        self.lbl_dist_info = QLabel("Baur Distortion (D)  : -\nRobinson Var (σ²)    : -\nMean Bond Length (Å) : -")
+        self.lbl_dist_info.setStyleSheet("font-family: 'Consolas', monospace; font-weight: bold; color: #4da6ff;")
+        lay_distortion.addWidget(self.lbl_dist_info)
+        lay_left.addWidget(gb_distortion)
         
-        gb_vis = QGroupBox("2. Advanced Visual Plotting")
+        gb_vis = QGroupBox("3. Advanced Visual Plotting")
         lay_vis = QVBoxLayout(gb_vis)
         lay_vis.setSpacing(8)
 
@@ -296,6 +304,24 @@ class Tab2_Coord(QWidget):
                             bond_angles_data.append((c_label, f"{lbl1} - {c_label} - {lbl2}", angle))
                             self.last_bond_angles.append(angle)
 
+        # ⚡ 多面体畸变指标数学统计求解 (Baur Distortion & Robinson Variance)
+        if self.last_bond_lengths:
+            b_arr = np.array(self.last_bond_lengths)
+            b_mean = np.mean(b_arr)
+            baur_d = np.mean(np.abs(b_arr - b_mean)) / b_mean
+            
+            sigma_sq = 0.0
+            if len(self.last_bond_angles) > 1:
+                a_arr = np.array(self.last_bond_angles)
+                ideal_ang = 90.0 if np.mean(a_arr) < 100.0 else 109.47
+                sigma_sq = np.sum((a_arr - ideal_ang)**2) / (len(a_arr) - 1)
+                
+            self.lbl_dist_info.setText(
+                f"Baur Distortion (D)  : {baur_d:.5f}\n"
+                f"Robinson Var (σ²)    : {sigma_sq:.2f} deg²\n"
+                f"Mean Bond Length (Å) : {b_mean:.4f} Å"
+            )
+
         self.table_lengths.setRowCount(len(bond_lengths_data))
         for r_idx, (m, l, dist) in enumerate(bond_lengths_data):
             self.table_lengths.setItem(r_idx, 0, QTableWidgetItem(m))
@@ -395,6 +421,7 @@ class Tab2_Coord(QWidget):
             f.write(f"      Center Mode Index: {self.cb_coord_mode.currentText()}\n")
             f.write(f"      Target Ligand: {self.cb_coord_ligand.currentText()}\n")
             f.write(f"      Cutoff Radius: {self.spin_coord_cutoff.value():.2f} A\n")
+            f.write(f"      {self.lbl_dist_info.text().replace(chr(10), ' | ')}\n")
             f.write("=========================================================\n\n")
             
             f.write("[Section 1: Coordination Bond Lengths (M-L)]\n")
