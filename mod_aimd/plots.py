@@ -60,10 +60,30 @@ class AIMDPlotter:
 
     @staticmethod
     def plot_density(fig, ax, x, y, xlab, ylab):
-        H, xedges, yedges = np.histogram2d(x, y, bins=50)
-        xidx = np.clip(np.digitize(x, xedges) - 1, 0, H.shape[0]-1)
-        yidx = np.clip(np.digitize(y, yedges) - 1, 0, H.shape[1]-1)
-        sc = ax.scatter(x, y, c=H[xidx, yidx], cmap='jet', alpha=0.8, edgecolor='none')
+        """绘制散点二维概率密度分布图"""
+        if len(x) == 0 or len(y) == 0:
+            return
+        if HAS_SCIPY and len(x) > 5:
+            try:
+                xy = np.vstack([x, y])
+                dens = gaussian_kde(xy)(xy)
+                sort_idx = np.argsort(dens)
+                sc = ax.scatter(x[sort_idx], y[sort_idx], c=dens[sort_idx], cmap='jet', alpha=0.8, edgecolor='none')
+            except Exception:
+                H, xedges, yedges = np.histogram2d(x, y, bins=50)
+                xidx = np.clip(np.digitize(x, xedges) - 1, 0, H.shape[0] - 1)
+                yidx = np.clip(np.digitize(y, yedges) - 1, 0, H.shape[1] - 1)
+                dens = H[xidx, yidx]
+                sort_idx = np.argsort(dens)
+                sc = ax.scatter(x[sort_idx], y[sort_idx], c=dens[sort_idx], cmap='jet', alpha=0.8, edgecolor='none')
+        else:
+            H, xedges, yedges = np.histogram2d(x, y, bins=50)
+            xidx = np.clip(np.digitize(x, xedges) - 1, 0, H.shape[0] - 1)
+            yidx = np.clip(np.digitize(y, yedges) - 1, 0, H.shape[1] - 1)
+            dens = H[xidx, yidx]
+            sort_idx = np.argsort(dens)
+            sc = ax.scatter(x[sort_idx], y[sort_idx], c=dens[sort_idx], cmap='jet', alpha=0.8, edgecolor='none')
+
         cb = fig.colorbar(sc, ax=ax)
         cb.set_label("Probability Density")
         ax.set_xlabel(xlab)
@@ -81,18 +101,27 @@ class AIMDPlotter:
     @staticmethod
     def plot_2d_contour_fel(fig, ax, x, y, xlab, ylab, T=300):
         if not HAS_SCIPY: return
-        x_margin = (np.max(x) - np.min(x)) * 0.05
-        y_margin = (np.max(y) - np.min(y)) * 0.05
+        x_margin = max((np.max(x) - np.min(x)) * 0.05, 1e-4)
+        y_margin = max((np.max(y) - np.min(y)) * 0.05, 1e-4)
         H, xedges, yedges = np.histogram2d(
-            x, y, bins=50, density=True, 
+            x, y, bins=60, density=True, 
             range=[[np.min(x)-x_margin, np.max(x)+x_margin], [np.min(y)-y_margin, np.max(y)+y_margin]]
         )
-        H_smooth = gaussian_filter(H.T, sigma=1.0)
-        H_smooth[H_smooth == 0] = 1e-10 
-        G = -8.617e-5 * T * np.log(H_smooth / np.max(H_smooth))
+        H_smooth = gaussian_filter(H.T, sigma=1.2)
+        max_h = np.max(H_smooth)
+        if max_h <= 0: return
+
+        # 自由能转换
+        G = np.full_like(H_smooth, np.nan)
+        mask = H_smooth > (max_h * 1e-4)
+        G[mask] = -8.617e-5 * T * np.log(H_smooth[mask] / max_h)
+        
+        # 截断高能量空白区，保留有效势能曲面
+        G[G > 1.5] = np.nan
+
         X, Y = np.meshgrid((xedges[:-1] + xedges[1:]) / 2, (yedges[:-1] + yedges[1:]) / 2)
-        c = ax.contourf(X, Y, G, levels=20, cmap='jet', alpha=0.85)
-        ax.contour(X, Y, G, levels=20, colors='k', linewidths=0.5, alpha=0.6)
+        c = ax.contourf(X, Y, G, levels=25, cmap='jet', alpha=0.85)
+        ax.contour(X, Y, G, levels=25, colors='k', linewidths=0.4, alpha=0.6)
         cb = fig.colorbar(c, ax=ax)
         cb.set_label(r"Free Energy $\Delta G$ (eV)")
         ax.set_xlabel(xlab)
@@ -103,16 +132,21 @@ class AIMDPlotter:
         if not HAS_SCIPY: return
         ax.remove()
         ax3d = fig.add_subplot(111, projection='3d') 
-        x_margin = (np.max(x) - np.min(x)) * 0.05
-        y_margin = (np.max(y) - np.min(y)) * 0.05
+        x_margin = max((np.max(x) - np.min(x)) * 0.05, 1e-4)
+        y_margin = max((np.max(y) - np.min(y)) * 0.05, 1e-4)
         H, xedges, yedges = np.histogram2d(
             x, y, bins=50, density=True, 
             range=[[np.min(x)-x_margin, np.max(x)+x_margin], [np.min(y)-y_margin, np.max(y)+y_margin]]
         )
         H_smooth = gaussian_filter(H.T, sigma=1.5)
-        H_smooth[H_smooth == 0] = 1e-10
-        G = -8.617e-5 * T * np.log(H_smooth / np.max(H_smooth))
+        max_h = np.max(H_smooth)
+        if max_h <= 0: return
+
+        G = np.full_like(H_smooth, np.nan)
+        mask = H_smooth > (max_h * 1e-4)
+        G[mask] = -8.617e-5 * T * np.log(H_smooth[mask] / max_h)
         G[G > 1.5] = np.nan 
+
         X, Y = np.meshgrid((xedges[:-1] + xedges[1:]) / 2, (yedges[:-1] + yedges[1:]) / 2)
         contours = ax3d.contour(X, Y, G, levels=80, cmap='jet', linewidths=1.5, alpha=1.0)            
         cb = fig.colorbar(contours, ax=ax3d, pad=0.1)
@@ -130,20 +164,25 @@ class AIMDPlotter:
         if not HAS_SCIPY: return
         ax.remove()
         ax3d = fig.add_subplot(111, projection='3d')
-        x_margin = (np.max(x) - np.min(x)) * 0.05
-        y_margin = (np.max(y) - np.min(y)) * 0.05
+        x_margin = max((np.max(x) - np.min(x)) * 0.05, 1e-4)
+        y_margin = max((np.max(y) - np.min(y)) * 0.05, 1e-4)
         H, xedges, yedges = np.histogram2d(
             x, y, bins=50, density=True, 
             range=[[np.min(x)-x_margin, np.max(x)+x_margin], [np.min(y)-y_margin, np.max(y)+y_margin]]
         )
         H_smooth = gaussian_filter(H.T, sigma=1.5)
-        H_smooth[H_smooth == 0] = 1e-10
-        G = -8.617e-5 * T * np.log(H_smooth / np.max(H_smooth))
+        max_h = np.max(H_smooth)
+        if max_h <= 0: return
+
+        G = np.full_like(H_smooth, np.nan)
+        mask = H_smooth > (max_h * 1e-4)
+        G[mask] = -8.617e-5 * T * np.log(H_smooth[mask] / max_h)
         G_max = 1.5
         G_plot = np.copy(G)
         G_plot[G_plot > G_max] = np.nan
-        G_contour = np.copy(G)
+        G_contour = np.nan_to_num(G, nan=G_max)
         G_contour[G_contour > G_max] = G_max
+
         X, Y = np.meshgrid((xedges[:-1] + xedges[1:]) / 2, (yedges[:-1] + yedges[1:]) / 2)
         xmin, xmax = np.nanmin(X), np.nanmax(X)
         ymin, ymax = np.nanmin(Y), np.nanmax(Y)
@@ -173,20 +212,25 @@ class AIMDPlotter:
         if not HAS_SCIPY: return
         ax.remove()
         ax3d = fig.add_subplot(111, projection='3d')
-        x_margin = (np.max(x) - np.min(x)) * 0.05
-        y_margin = (np.max(y) - np.min(y)) * 0.05
+        x_margin = max((np.max(x) - np.min(x)) * 0.05, 1e-4)
+        y_margin = max((np.max(y) - np.min(y)) * 0.05, 1e-4)
         H, xedges, yedges = np.histogram2d(
             x, y, bins=50, density=True, 
             range=[[np.min(x)-x_margin, np.max(x)+x_margin], [np.min(y)-y_margin, np.max(y)+y_margin]]
         )
         H_smooth = gaussian_filter(H.T, sigma=1.5)
-        H_smooth[H_smooth == 0] = 1e-10
-        G = -8.617e-5 * T * np.log(H_smooth / np.max(H_smooth))
+        max_h = np.max(H_smooth)
+        if max_h <= 0: return
+
+        G = np.full_like(H_smooth, np.nan)
+        mask = H_smooth > (max_h * 1e-4)
+        G[mask] = -8.617e-5 * T * np.log(H_smooth[mask] / max_h)
         G_max = 1.5
         G_plot = np.copy(G)
         G_plot[G_plot > G_max] = np.nan
-        G_contour = np.copy(G)
+        G_contour = np.nan_to_num(G, nan=G_max)
         G_contour[G_contour > G_max] = G_max
+
         X, Y = np.meshgrid((xedges[:-1] + xedges[1:]) / 2, (yedges[:-1] + yedges[1:]) / 2)
         xmin, xmax = np.nanmin(X), np.nanmax(X)
         ymin, ymax = np.nanmin(Y), np.nanmax(Y)

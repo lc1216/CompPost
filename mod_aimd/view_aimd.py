@@ -552,8 +552,7 @@ class Mod6_AIMD(QWidget):
             QMessageBox.information(self, "Success", "Superimposed POSCAR saved successfully!")
 
     def export_density_chgcar(self):
-        import MDAnalysis as mda
-        from MDAnalysis.analysis.density import DensityAnalysis
+        """修复版：将原子轨迹折回主晶胞内，并在沿晶轴方向的分数坐标三维网格上统计密度"""
         from pymatgen.core import Structure, Lattice
         from pymatgen.io.vasp import Chgcar
 
@@ -602,29 +601,49 @@ class Mod6_AIMD(QWidget):
         if not sel_rel_idx: return
         active_target_indices = [target_indices[i] for i in sel_rel_idx]
 
-        target_trajs = unwrappedCartAll[:, active_target_indices, :]; num_active_atoms = len(active_target_indices)
-        u_mem = mda.Universe.empty(n_atoms=num_active_atoms, n_residues=1, atom_resindex=np.zeros(num_active_atoms, dtype=np.int32), trajectory=True)
-        u_mem.add_TopologyAttr('name', [targetElem] * num_active_atoms); u_mem.add_TopologyAttr('type', [targetElem] * num_active_atoms)
-            
-        a_len, b_len, c_len = np.linalg.norm(base_cell[0]), np.linalg.norm(base_cell[1]), np.linalg.norm(base_cell[2])
-        alpha = np.degrees(np.arccos(np.dot(base_cell[1], base_cell[2]) / (b_len * c_len)))
-        beta  = np.degrees(np.arccos(np.dot(base_cell[0], base_cell[2]) / (a_len * c_len)))
-        gamma = np.degrees(np.arccos(np.dot(base_cell[0], base_cell[1]) / (a_len * b_len)))
-        u_mem.load_new(target_trajs, format=mda.coordinates.memory.MemoryReader, dimensions=[[a_len, b_len, c_len, alpha, beta, gamma]]*numFrames)
-        
-        grid_res = 60; delta_spacing = min(a_len, b_len, c_len) / grid_res
-        dens_anal = DensityAnalysis(u_mem.atoms, delta=delta_spacing, padding=0); dens_anal.run()
-        density_grid = dens_anal.results.density.grid if hasattr(dens_anal, 'results') else dens_anal.density.grid
-            
+        # 提取目标原子直角坐标并转换折回到 [0, 1) 分数坐标系中
+        target_trajs = unwrappedCartAll[:, active_target_indices, :]  # (numFrames, N_sel, 3)
+        inv_base = np.linalg.inv(base_cell)
+        frac_trajs = (target_trajs @ inv_base) % 1.0  # 严格将所有位置折回主原胞内部 [0, 1)
+        flat_frac = frac_trajs.reshape(-1, 3)
+
+        # 建立沿晶轴基矢的三维网格离散采样（默认单轴网格数或按晶格尺度自适应）
+        grid_base = 60
+        cell_lens = np.linalg.norm(base_cell, axis=1)
+        # 根据三轴长度按比例自适应微调网格数，保持体素接近立方
+        min_len = np.min(cell_lens)
+        nx = max(30, int(np.round(grid_base * (cell_lens[0] / min_len))))
+        ny = max(30, int(np.round(grid_base * (cell_lens[1] / min_len))))
+        nz = max(30, int(np.round(grid_base * (cell_lens[2] / min_len))))
+
+        # 直接进行沿 [0, 1) 分数坐标的周期性 3D 直方图统计
+        H, _ = np.histogramdd(flat_frac, bins=(nx, ny, nz), range=[(0.0, 1.0), (0.0, 1.0), (0.0, 1.0)])
+
         sigma_val = getattr(self, 'superpose_smoothing', 0.2)
-        if HAS_SCIPY and sigma_val > 0: density_grid = gaussian_filter(density_grid, sigma=sigma_val/delta_spacing, mode='wrap')
-            
-        density_grid = density_grid * np.abs(np.linalg.det(base_cell))
-        pmg_lattice = Lattice(base_cell); avg_coords_cart = np.mean(unwrappedCartAll, axis=0) 
-        pmg_struct = Structure(pmg_lattice, elements, avg_coords_cart, coords_are_cartesian=True)
+        if HAS_SCIPY and sigma_val > 0:
+            # 各轴物理网格步长 (Å)
+            dx = cell_lens[0] / nx
+            dy = cell_lens[1] / ny
+            dz = cell_lens[2] / nz
+            # 对各轴进行各向同性物理平滑（根据各自步长转换成网格 sigma），并应用周期卷绕边界 (mode='wrap')
+            sigmas = (sigma_val / dx, sigma_val / dy, sigma_val / dz)
+            H = gaussian_filter(H, sigma=sigmas, mode='wrap')
+
+        # 归一化并乘上晶胞体积以符合 CHGCAR 格式标准（积分等于该种类总原子数）
+        total_atoms = len(active_target_indices)
+        density_grid = (H / np.sum(H)) * total_atoms * np.abs(np.linalg.det(base_cell))
+
+        # 构建平均骨架结构用于可视化叠加背景
+        pmg_lattice = Lattice(base_cell)
+        avg_coords_cart = np.mean(unwrappedCartAll, axis=0)
+        # 折回平均坐标到单胞
+        avg_frac = (avg_coords_cart @ inv_base) % 1.0
+        pmg_struct = Structure(pmg_lattice, elements, avg_frac, coords_are_cartesian=False)
         
-        fname, _ = QFileDialog.getSaveFileName(self, "Save Diffusion Channel CHGCAR", f"CHGCAR_Density_{targetElem}_{sf+1}to{ef}", "VASP CHGCAR (*)")
-        if fname: Chgcar(pmg_struct, data={"total": density_grid}).write_file(fname); QMessageBox.information(self, "Success", "CHGCAR exported successfully!")
+        fname, _ = QFileDialog.getSaveFileName(self, "Save Diffusion Channel CHGCAR", f"CHGCAR_Density_{targetElem}_{sf+1}to{ef}.vasp", "VASP CHGCAR (*)")
+        if fname:
+            Chgcar(pmg_struct, data={"total": density_grid}).write_file(fname)
+            QMessageBox.information(self, "Success", "CHGCAR exported successfully with periodic grid aligned!")
 
     def export_data(self):
         import itertools
