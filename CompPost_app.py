@@ -13,14 +13,15 @@ from PyQt6.QtGui import QFont
 from PyQt6.QtCore import Qt
 
 # 📦 导入 8 大功能模块
-from mod_trajectory import Mod2_TrajExtract
-from mod_freeze_defect import Mod3_Freeze
-from mod_bvel import Mod5_BVEL
-from mod_aimd import Mod6_AIMD
-from mod_pdos import Mod8_PDOS
-from mod_hop_track import Mod9_HopTrack
-from mod_poly_strain import Mod10_PolyStrain
-from mod_settings import Mod7_Settings
+from Trajtools import TrajExtractWidget as Mod2_TrajExtract
+from FreezeDefecttools import FreezeDefectMainWidget as Mod3_Freeze
+from BVELtools import BVELMainWidget as Mod5_BVEL
+
+from AIMDtools import AIMDMainWidget as Mod6_AIMD
+from PDOStools import PDOSMainWidget as Mod8_PDOS
+from HopTracktools import HopTrackMainWidget as Mod9_HopTrack
+from PolyStraintools import PolyStrainMainWidget as Mod10_PolyStrain
+from Settingstools import SettingsMainWidget as Mod7_Settings
 
 class CompPostApp(QMainWindow):
     def __init__(self):
@@ -106,7 +107,9 @@ class CompPostApp(QMainWindow):
         self.tab_bar.currentChanged.connect(self.switch_module)
 
         # 启动时加载主题并默认打开第 1 个模块
-        Mod7_Settings.apply_settings("2. Ocean Breeze (清爽海洋蓝)", "Arial", 10, show_msg=False, parent_window=self)
+        from Settingstools import ThemeManager
+        cfg = ThemeManager.load_saved_config()
+        Mod7_Settings.apply_settings(cfg["theme"], cfg["font"], cfg["size"], show_msg=False, parent_window=self)
         self.tab_bar.setCurrentIndex(0)
 
     def switch_module(self, index):
