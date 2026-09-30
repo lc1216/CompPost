@@ -10,6 +10,7 @@ matplotlib.use('qtagg')
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.backends.backend_qtagg import NavigationToolbar2QT as NavigationToolbar
 from matplotlib.figure import Figure
+from matplotlib.ticker import ScalarFormatter
 
 from HopTracktools.utils import HopTrackParser
 from HopTracktools.worker import DynamicHopVoronoiWorker
@@ -196,7 +197,10 @@ class HopTrackMainWidget(QWidget):
         self.btn_run.setEnabled(True)
         self.plot_data = res
 
-        hop_events = res['hop_events']
+        # 🌟 关键修复：确保所有记录在表格和时序中严格按跃迁发生时间排序
+        hop_events = sorted(res['hop_events'], key=lambda x: x[0])
+        self.plot_data['hop_events'] = hop_events
+
         res_times = res['residence_times']
         total_hops = len(hop_events)
         mean_res = np.mean(res_times) if res_times else 0.0
@@ -212,8 +216,8 @@ class HopTrackMainWidget(QWidget):
         )
 
         self.table_hops.setRowCount(len(hop_events))
-        for r, (t, ion, fs, ts, jd) in enumerate(hop_events):
-            self.table_hops.setItem(r, 0, QTableWidgetItem(f"{t:.3f}"))
+        for r, (t_val, ion, fs, ts, jd) in enumerate(hop_events):
+            self.table_hops.setItem(r, 0, QTableWidgetItem(f"{t_val:.3f}"))
             self.table_hops.setItem(r, 1, QTableWidgetItem(str(ion)))
             self.table_hops.setItem(r, 2, QTableWidgetItem(str(fs)))
             self.table_hops.setItem(r, 3, QTableWidgetItem(str(ts)))
@@ -232,9 +236,9 @@ class HopTrackMainWidget(QWidget):
 
         t = res['time_ps']
         hops = res['hop_events']
+        total_sim_time = t[-1] if len(t) > 0 else 10.0
 
         def _safe_legend(ax, loc='upper right', fontsize=8.5):
-            """仅在轴内存在有效 label 图元时才添加图例，防止警告"""
             handles, labels = ax.get_legend_handles_labels()
             valid = [l for l in labels if l and not l.startswith('_')]
             if valid:
@@ -244,57 +248,69 @@ class HopTrackMainWidget(QWidget):
             ax_top = self.fig.add_subplot(211)
             ax_bot = self.fig.add_subplot(212)
 
+            # 🌟 修复 1：单调递增的累积跳跃阶梯图（杜绝 S 型回路折线）
             if hops:
-                hop_times = [h[0] for h in hops]
-                ax_top.step(hop_times, np.arange(1, len(hops) + 1), where='post', color='#0284c7', lw=2.0, label='Cumulative Hops')
-                ax_top.set_title("Cumulative Ion Hopping Events Timeline")
-                ax_top.set_xlabel("Simulation Time (ps)")
-                ax_top.set_ylabel("Hop Count")
+                hop_times = np.sort(np.array([h[0] for h in hops]))
+                t_timeline = np.concatenate([[0.0], hop_times, [total_sim_time]])
+                cum_counts = np.concatenate([[0], np.arange(1, len(hop_times) + 1), [len(hop_times)]])
+                
+                ax_top.step(t_timeline, cum_counts, where='post', color='#0284c7', lw=2.0, label='Cumulative Hops')
+                ax_top.set_xlim(0, total_sim_time)
+                ax_top.set_ylim(0, len(hop_times) + 0.8)
+                ax_top.set_title("Cumulative Ion Hopping Events Timeline", fontsize=11, fontweight='bold')
+                ax_top.set_xlabel("Simulation Time (ps)", fontsize=9.5)
+                ax_top.set_ylabel("Hop Count", fontsize=9.5)
                 ax_top.grid(True, linestyle='--', alpha=0.5)
                 _safe_legend(ax_top, loc='upper left', fontsize=8.5)
             else:
                 ax_top.text(0.5, 0.5, "No Hopping Events Detected", ha='center', va='center', transform=ax_top.transAxes, color='gray')
-                ax_top.set_title("Cumulative Ion Hopping Events Timeline")
+                ax_top.set_title("Cumulative Ion Hopping Events Timeline", fontsize=11, fontweight='bold')
 
+            # 🌟 修复 2：泊松驻留时间分布（纯净 Unicode 标签）
             if res['residence_times']:
                 r_times = np.array(res['residence_times'])
-                counts, edges, _ = ax_bot.hist(r_times, bins=20, color='#8b5cf6', edgecolor='black', alpha=0.7, density=True, label='Observed')
+                counts, edges, _ = ax_bot.hist(r_times, bins=15, color='#8b5cf6', edgecolor='black', alpha=0.7, density=True, label='Observed')
                 
-                # 拟合泊松单指数跃迁曲线 P(τ) = Γ * exp(-Γ * τ)
                 mean_t = np.mean(r_times)
                 if mean_t > 1e-4:
                     gamma = 1.0 / mean_t
-                    x_fit = np.linspace(0, np.max(r_times), 100)
+                    x_fit = np.linspace(0, max(np.max(r_times) * 1.1, 1.0), 100)
                     y_fit = gamma * np.exp(-gamma * x_fit)
-                    ax_bot.plot(x_fit, y_fit, color='#e11d48', lw=2.0, ls='--', label=rf'Poisson Fit (\(\Gamma = {gamma:.3f}\ \mathrm{{ps}}^{{-1}}\))')
+                    ax_bot.plot(x_fit, y_fit, color='#e11d48', lw=2.0, ls='--', label=f"Poisson Fit (Γ = {gamma:.3f} ps⁻¹)")
                 
-                ax_bot.set_title("Ion Residence Time Distribution P(τ)")
-                ax_bot.set_xlabel("Residence Time τ (ps)")
-                ax_bot.set_ylabel("Probability Density")
+                ax_bot.set_title("Ion Residence Time Distribution P(τ)", fontsize=11, fontweight='bold')
+                ax_bot.set_xlabel("Residence Time τ (ps)", fontsize=9.5)
+                ax_bot.set_ylabel("Probability Density", fontsize=9.5)
                 ax_bot.grid(True, linestyle='--', alpha=0.5)
                 _safe_legend(ax_bot, loc='upper right', fontsize=8.5)
             else:
                 ax_bot.text(0.5, 0.5, "No Residence Time Data Available", ha='center', va='center', transform=ax_bot.transAxes, color='gray')
-                ax_bot.set_title("Ion Residence Time Distribution P(τ)")
+                ax_bot.set_title("Ion Residence Time Distribution P(τ)", fontsize=11, fontweight='bold')
 
         elif mode_idx == 1:
             ax = self.fig.add_subplot(111)
             r_bottle = res['bottleneck_radius_t']
             valid_mask = r_bottle > 0
             
+            # 🌟 修复 3：通道喉道半径演化图（纯净 Unicode 标签 + 彻底消除 Y 轴科学计数法偏移）
             if np.any(valid_mask):
-                ax.plot(t[valid_mask], r_bottle[valid_mask], color='#10b981', lw=1.8, label=r'Bottleneck Radius \(R_{\mathrm{bottle}}(t)\)')
+                ax.plot(t[valid_mask], r_bottle[valid_mask], color='#10b981', lw=1.8, label="Bottleneck Radius R_bottle(t)")
                 r_mean = np.mean(r_bottle[valid_mask])
-                ax.axhline(r_mean, color='gray', ls='--', lw=1.2, label=f'Mean Opening: {r_mean:.3f} Å')
+                ax.axhline(r_mean, color='#0284c7', ls='--', lw=1.4, label=f"Mean Opening: {r_mean:.3f} Å")
                 
-                # 叠加瞬时跃迁事件门控竖线
+                # 标注跳跃时刻的垂直辅助虚线
                 for idx, h in enumerate(hops):
                     lbl = "Hopping Event" if idx == 0 else "_nolegend_"
-                    ax.axvline(h[0], color='#e11d48', alpha=0.45, lw=1.0, ls=':', label=lbl)
+                    ax.axvline(h[0], color='#f43f5e', alpha=0.5, lw=1.2, ls=':', label=lbl)
 
-            ax.set_title(rf"Dynamic Voronoi Bottleneck Throat Breathing [{res['targetElem']}]")
-            ax.set_xlabel("Time (ps)")
-            ax.set_ylabel(r"Bottleneck Radius \(R_{\mathrm{bottle}}\) (\(\mathrm{\AA}\))")
+            ax.set_title(f"Dynamic Voronoi Bottleneck Throat Breathing [{res['targetElem']}]", fontsize=11, fontweight='bold')
+            ax.set_xlabel("Time (ps)", fontsize=9.5)
+            ax.set_ylabel("Bottleneck Radius R_bottle (Å)", fontsize=9.5)
+            
+            # 显式关闭微小浮点偏移
+            ax.yaxis.set_major_formatter(ScalarFormatter(useOffset=False))
+            ax.xaxis.set_major_formatter(ScalarFormatter(useOffset=False))
+            
             ax.grid(True, linestyle='--', alpha=0.5)
             _safe_legend(ax, loc='upper right', fontsize=8.5)
 
@@ -305,15 +321,19 @@ class HopTrackMainWidget(QWidget):
 
             c_i = 0
             has_plotted = False
-            for idx_s, counts_t in list(timeline.items())[:5]:
+            for idx_s, counts_t in list(timeline.items())[:6]:
                 if np.sum(counts_t) > 0:
                     ax.plot(t, counts_t, label=idx_s, color=colors[c_i % len(colors)], lw=1.8)
                     c_i += 1
                     has_plotted = True
 
-            ax.set_title(rf"Dynamic Voronoi Topological Population Lifetimes [{res['targetElem']}]")
-            ax.set_xlabel("Time (ps)")
-            ax.set_ylabel("Site Population Count")
+            ax.set_title(f"Dynamic Voronoi Topological Population Lifetimes [{res['targetElem']}]", fontsize=11, fontweight='bold')
+            ax.set_xlabel("Time (ps)", fontsize=9.5)
+            ax.set_ylabel("Site Population Count", fontsize=9.5)
+            
+            ax.yaxis.set_major_formatter(ScalarFormatter(useOffset=False))
+            ax.xaxis.set_major_formatter(ScalarFormatter(useOffset=False))
+            
             ax.grid(True, linestyle='--', alpha=0.5)
             if has_plotted:
                 _safe_legend(ax, loc='upper right', fontsize=8.5)
@@ -334,8 +354,8 @@ class HopTrackMainWidget(QWidget):
                 
                 f.write("--- Section 1: Ion Hopping Event Log ---\n")
                 f.write(f"{'Time(ps)':<12}\t{'Ion_ID':<8}\t{'From_Site':<15}\t{'To_Site':<15}\t{'Jump_Dist(A)':<12}\n")
-                for t, ion, fs, ts, jd in res['hop_events']:
-                    f.write(f"{t:<12.4f}\t{ion:<8}\t{fs:<15}\t{ts:<15}\t{jd:<12.4f}\n")
+                for t_val, ion, fs, ts, jd in res['hop_events']:
+                    f.write(f"{t_val:<12.4f}\t{ion:<8}\t{fs:<15}\t{ts:<15}\t{jd:<12.4f}\n")
 
                 f.write("\n--- Section 2: Time-Resolved Bottleneck Breathing ---\n")
                 f.write("Time(ps)\tBottleneck_Radius(A)\n")
