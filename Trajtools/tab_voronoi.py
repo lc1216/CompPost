@@ -42,7 +42,7 @@ class Tab5_Voronoi(QWidget):
 
     def init_ui(self):
         lay_tab = QHBoxLayout(self)
-        panel_left = QWidget(); panel_left.setFixedWidth(360)
+        panel_left = QWidget(); panel_left.setFixedWidth(380)
         lay_left = QVBoxLayout(panel_left)
         lay_left.setSpacing(8)
 
@@ -87,9 +87,11 @@ class Tab5_Voronoi(QWidget):
 
         lay_exp = QHBoxLayout()
         self.edit_exp = QLineEdit("Voronoi_Topology_Network.txt")
+        self.edit_exp.setMinimumWidth(220)
         self.btn_exp = QPushButton("💾 Export Report")
         self.btn_exp.clicked.connect(self.export_report)
-        lay_exp.addWidget(self.edit_exp, 1); lay_exp.addWidget(self.btn_exp, 1)
+        lay_exp.addWidget(self.edit_exp)
+        lay_exp.addWidget(self.btn_exp)
         lay_left.addLayout(lay_exp)
 
         # ================= 右侧表格与图表 =================

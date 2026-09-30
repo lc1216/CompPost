@@ -15,12 +15,14 @@ from Trajtools.tab_coord import Tab2_Coord
 from Trajtools.tab_strain import Tab4_Strain
 from Trajtools.tab_extract import Tab3_Extract
 from Trajtools.tab_voronoi import Tab5_Voronoi
+from Trajtools.tab_steinhardt import Tab_Steinhardt
+from Trajtools.tab_connectivity import Tab_Connectivity
 
 class NeighborStatsDialog(QDialog):
     def __init__(self, parent, poscar_lines=None):
         super().__init__(parent)
         self.setWindowTitle("Advanced Structure & Polyhedral Suite")
-        self.resize(1300, 880) 
+        self.resize(1380, 900) 
         self.poscar_lines = poscar_lines
         self.cell, self.elements, self.coords, self.atom_labels = None, None, None, None
         main_layout = QVBoxLayout(self)
@@ -36,17 +38,22 @@ class NeighborStatsDialog(QDialog):
         lay_top.addStretch()
         main_layout.addLayout(lay_top)
 
+        # 🌟 7 大专业级分析功能标签页
         self.tabs = QTabWidget()
         self.tab_rdf = Tab1_RDF()
         self.tab_coord = Tab2_Coord() 
         self.tab_strain = Tab4_Strain()
         self.tab_voronoi = Tab5_Voronoi()
+        self.tab_steinhardt = Tab_Steinhardt()
+        self.tab_connectivity = Tab_Connectivity()
         self.tab_extract = Tab3_Extract()
         
         self.tabs.addTab(self.tab_rdf, "📊 Single & Pair RDF")
         self.tabs.addTab(self.tab_coord, "📐 Coordination & Pair Analysis")
         self.tabs.addTab(self.tab_strain, "📦 Polyhedral Shape & Volume")
         self.tabs.addTab(self.tab_voronoi, "🌐 Voronoi Topology & Network")
+        self.tabs.addTab(self.tab_steinhardt, "🔮 Steinhardt Order (q4, q6) Phase")
+        self.tabs.addTab(self.tab_connectivity, "🔗 Polyhedral Connectivity (CS/ES/FS)")
         self.tabs.addTab(self.tab_extract, "✂️ Cluster Extraction Hub")
         main_layout.addWidget(self.tabs)
 
@@ -86,6 +93,8 @@ class NeighborStatsDialog(QDialog):
             self.tab_coord.update_data(self.cell, self.elements, self.coords, self.atom_labels)
             self.tab_strain.update_data(self.cell, self.elements, self.coords, self.atom_labels)
             self.tab_voronoi.update_data(self.cell, self.elements, self.coords, self.atom_labels)
+            self.tab_steinhardt.update_data(self.cell, self.elements, self.coords, self.atom_labels)
+            self.tab_connectivity.update_data(self.cell, self.elements, self.coords, self.atom_labels)
             self.tab_extract.update_data(self.cell, self.elements, self.coords, self.atom_labels)
             self.lbl_status.setText(f"Source: {source_name} ({len(self.elements)} atoms)")
 

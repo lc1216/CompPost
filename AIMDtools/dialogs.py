@@ -10,7 +10,7 @@ class ExportDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Export Data Selection")
-        self.resize(460, 360)
+        self.resize(480, 390)
         
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("Select data to export (Ctrl/Shift to multi-select):"))
@@ -20,11 +20,12 @@ class ExportDialog(QDialog):
             "1. MSD (Total, a/b/c & Collective) & Linear Fits",
             "2. RMSD (Total & a,b,c Components) & Radius of Gyration (Rg)",
             "3. RMSF (Total & a,b,c Components) per Atom",
-            "4. Physicochemical Report (D, Haven Ratio, η, B-factor)",
+            "4. Physicochemical & 3D Diffusion Tensor Report (D1, D2, D3, FA, Haven)",
             "5. FEL Landscapes (Density & Energy)",
             "6. PCA Landscapes (Density & Energy)",
             "7. 🌟 Export Current Preview Data Only",
-            "8. Phonon VDOS & VACF Spectrum"
+            "8. Phonon VDOS & VACF Spectrum",
+            "9. 🕸️ Coordination Cage Transition Matrix & Residence Lifetimes"
         ])
         layout.addWidget(self.list_widget)
         

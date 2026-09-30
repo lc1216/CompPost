@@ -1,4 +1,5 @@
 import os
+import itertools
 import numpy as np
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, 
                              QLabel, QFileDialog, QMessageBox, QGroupBox, 
@@ -56,7 +57,7 @@ class AIMDMainWidget(QWidget):
         self.btn_out.clicked.connect(lambda: self.load_out())
         self.lbl_out = QLabel("Not Loaded (Optional)")
         
-        self.btn_fix = QPushButton("🛠️ Fix Restart Overlap")
+        self.btn_fix = QPushButton("🛠 Fix Restart Overlap")
         self.btn_fix.clicked.connect(self.open_overlap_fix)
 
         lay_io.addWidget(self.btn_xyz); lay_io.addWidget(self.lbl_xyz)
@@ -65,29 +66,46 @@ class AIMDMainWidget(QWidget):
         lay_io.addWidget(self.btn_fix)
         lay_left.addWidget(gb_io)
 
-        gb_params = QGroupBox("2. Simulation Parameters")
+        gb_params = QGroupBox("2. Simulation Parameters & Cage Settings")
         lay_p = QGridLayout(gb_params)
         lay_p.addWidget(QLabel("Target Ion:"), 0, 0)
         self.cb_elem = QComboBox(); self.cb_elem.addItem("- Wait -")
         lay_p.addWidget(self.cb_elem, 0, 1)
-        lay_p.addWidget(QLabel("Time Step dt(fs):"), 1, 0)
+
+        lay_p.addWidget(QLabel("Framework Anion / Motif:"), 1, 0)
+        self.cb_anion = QComboBox()
+        self.cb_anion.setEditable(True)  # 支持用户手动输入自定义基团或混合阴离子
+        self.cb_anion.addItems([
+            "O", "S", "F", "Cl", "O, F", "O, S",
+            "PO4 (Phosphate)", "SO4 (Sulfate)", "SiO4 (Silicate)", "VO4 (Vanadate)"
+        ])
+        lay_p.addWidget(self.cb_anion, 1, 1)
+
+        lay_p.addWidget(QLabel("Cage Cutoff R_cut (Å):"), 2, 0)
+        self.spin_rcut = QDoubleSpinBox()
+        self.spin_rcut.setRange(1.0, 8.0); self.spin_rcut.setValue(3.0); self.spin_rcut.setSingleStep(0.1)
+        lay_p.addWidget(self.spin_rcut, 2, 1)
+
+        lay_p.addWidget(QLabel("Time Step dt (fs):"), 3, 0)
         self.spin_dt = QDoubleSpinBox(); self.spin_dt.setRange(0.01, 999999.0); self.spin_dt.setValue(1.0)
-        lay_p.addWidget(self.spin_dt, 1, 1)
+        lay_p.addWidget(self.spin_dt, 3, 1)
         
-        lay_p.addWidget(QLabel("Temp T(K):"), 2, 0)
+        lay_p.addWidget(QLabel("Temp T (K):"), 4, 0)
         self.spin_T = QDoubleSpinBox(); self.spin_T.setRange(0, 5000); self.spin_T.setValue(600)
-        lay_p.addWidget(self.spin_T, 2, 1)
-        lay_p.addWidget(QLabel("Start Frame:"), 3, 0)
+        lay_p.addWidget(self.spin_T, 4, 1)
+
+        lay_p.addWidget(QLabel("Start Frame:"), 5, 0)
         self.spin_start = QSpinBox(); self.spin_start.setRange(1, 999999); self.spin_start.setValue(100)
-        lay_p.addWidget(self.spin_start, 3, 1)
-        lay_p.addWidget(QLabel("End (0=Last):"), 4, 0)
+        lay_p.addWidget(self.spin_start, 5, 1)
+
+        lay_p.addWidget(QLabel("End (0=Last):"), 6, 0)
         self.spin_end = QSpinBox(); self.spin_end.setRange(0, 999999); self.spin_end.setValue(0)
-        lay_p.addWidget(self.spin_end, 4, 1)
+        lay_p.addWidget(self.spin_end, 6, 1)
 
         self.cb_com = QComboBox()
         self.cb_com.addItems(['None', 'Fix Framework Drift', 'Fix All Atoms Drift'])
         self.cb_com.setCurrentText('Fix Framework Drift')
-        lay_p.addWidget(QLabel("COM Drift Fix:"), 5, 0); lay_p.addWidget(self.cb_com, 5, 1)
+        lay_p.addWidget(QLabel("COM Drift Fix:"), 7, 0); lay_p.addWidget(self.cb_com, 7, 1)
         lay_left.addWidget(gb_params)
 
         gb_artifact = QGroupBox("3. Superimposed Channel Artifact")
@@ -95,7 +113,7 @@ class AIMDMainWidget(QWidget):
         lay_super_mode = QHBoxLayout()
         self.cb_super = QComboBox()
         self.cb_super.addItems(['Avg Framework + Target (POSCAR)', 'Avg Framework + Density (CHGCAR)', 'Target Only (POSCAR)'])
-        self.btn_super_setup = QPushButton("⚙️")
+        self.btn_super_setup = QPushButton("⚙️️")
         self.btn_super_setup.clicked.connect(self.open_superpose_setup)
         lay_super_mode.addWidget(self.cb_super, 3); lay_super_mode.addWidget(self.btn_super_setup, 1)
         lay_art.addLayout(lay_super_mode)
@@ -125,7 +143,7 @@ class AIMDMainWidget(QWidget):
         
         lay_layout_ctrl = QHBoxLayout()
         self.cb_view_layout = QComboBox()
-        self.cb_view_layout.addItems(['Split View (Std + FEL/PCA)', 'Single View (FEL/PCA Only)'])
+        self.cb_view_layout.addItems(['Split View (Std + Secondary)', 'Single View (Active Only)'])
         self.cb_view_layout.currentIndexChanged.connect(self.toggle_plot_layout)
         lay_layout_ctrl.addWidget(QLabel("Plot Layout:")); lay_layout_ctrl.addWidget(self.cb_view_layout); lay_layout_ctrl.addStretch()
         lay_p_inner.addLayout(lay_layout_ctrl)
@@ -145,7 +163,8 @@ class AIMDMainWidget(QWidget):
         self.cb_plot1.addItems([
             '- Std Dynamics Plots -', 'Full RMSD', 'Full RMSF', 'Full Rg',
             'Eq. RMSD', 'Eq. RMSF', 'Eq. Radius of Gyration (Rg)',
-            'Collective vs Tracer MSD', 'Velocity Autocorrelation (VACF)', 'Phonon VDOS Spectrum'
+            'Collective vs Tracer MSD', 'Velocity Autocorrelation (VACF)', 'Phonon VDOS Spectrum',
+            '🧭 3D Diffusion Tensor Ellipsoid', '🕸️ Cage Hopping Transition Matrix', '🕸️ Cage Residence Lifetimes'
         ])
         self.cb_plot2 = QComboBox()
         self.cb_plot2.addItems(['- FEL Landscapes -', '🎨 Eq. RMSD vs Energy', '🎨 Eq. Rg vs Energy', '🎨 Eq. RMSD vs Rg (Energy CMap)', '🎨 Full RMSD vs Energy', '🎨 Full Rg vs Energy', '🎨 Full RMSD vs Rg (Energy CMap)'])
@@ -163,19 +182,21 @@ class AIMDMainWidget(QWidget):
         lay_p_inner.addLayout(lay_drop)
         lay_p_inner.addWidget(self.canvas_bot)
 
-        gb_data = QGroupBox("Physicochemical Metrics")
-        gb_data.setFixedWidth(240)
+        # 右侧指标卡 (扩充各向异性张量指标)
+        gb_data = QGroupBox("Physicochemical & Tensor Metrics")
+        gb_data.setFixedWidth(260)
         lay_data = QVBoxLayout(gb_data)
-        lay_data.setSpacing(6)
+        lay_data.setSpacing(5)
         
         labels = [
-            'D_total (cm\u00b2/s):', 'Collective D_\u03c3 (cm\u00b2/s):', 'Haven Ratio (H_R):',
-            'D_a (cm\u00b2/s):', 'D_b (cm\u00b2/s):', 'D_c (cm\u00b2/s):',
-            'Viscosity \u03b7 (cP):', 'Motion Index \u03b1:', 'Avg B-factor (\u00c5\u00b2):', 'Avg Gyration Rg (\u00c5):'
+            'D_total (cm²/s):', 'Collective D_σ (cm²/s):', 'Haven Ratio (H_R):',
+            'D_a (cm²/s):', 'D_b (cm²/s):', 'D_c (cm²/s):',
+            'D1_principal (cm²/s):', 'D2_second (cm²/s):', 'D3_minor (cm²/s):', 'Anisotropy (FA):',
+            'Viscosity η (cP):', 'Motion Index α:', 'Avg B-factor (Å²):', 'Avg Gyration Rg (Å):'
         ]
         self.metric_edits = {}
         for text in labels:
-            lbl = QLabel(text); lbl.setStyleSheet("font-weight: bold; font-size: 11px;")
+            lbl = QLabel(text); lbl.setStyleSheet("font-weight: bold; font-size: 10.5px;")
             lay_data.addWidget(lbl)
             ed = QLineEdit("-"); ed.setReadOnly(True)
             lay_data.addWidget(ed)
@@ -218,7 +239,26 @@ class AIMDMainWidget(QWidget):
         if self.xyz_steps:
             hLine = self.xyz_headers[0] - 1; N = int(lines[hLine-1].strip())
             unique_syms = list(dict.fromkeys([lines[hLine + 1 + i].split()[0] for i in range(N)]))
-            self.cb_elem.clear(); self.cb_elem.addItems(unique_syms); self.lbl_xyz.setText(os.path.basename(fname))
+            self.cb_elem.clear(); self.cb_elem.addItems(unique_syms)
+            
+            # 动态检测是否存在 P、S、Si 等中心原子，智能推荐聚阴离子或阴离子配体
+            current_anions = [s for s in unique_syms if s in ['O', 'S', 'F', 'Cl', 'Br', 'I', 'N']]
+            presets = list(current_anions)
+            if 'P' in unique_syms and 'O' in unique_syms:
+                presets.append("PO4 (Phosphate)")
+            if 'S' in unique_syms and 'O' in unique_syms:
+                presets.append("SO4 (Sulfate)")
+            if 'Si' in unique_syms and 'O' in unique_syms:
+                presets.append("SiO4 (Silicate)")
+            if 'V' in unique_syms and 'O' in unique_syms:
+                presets.append("VO4 (Vanadate)")
+            if 'O' in unique_syms and 'F' in unique_syms:
+                presets.append("O, F")
+                
+            self.cb_anion.clear()
+            self.cb_anion.addItems(presets if presets else unique_syms)
+            
+            self.lbl_xyz.setText(os.path.basename(fname))
             self.spin_start.setValue(max(1, int(len(self.xyz_steps) * 0.1)))
         else: self.lbl_xyz.setText("Failed to Parse")
 
@@ -258,7 +298,10 @@ class AIMDMainWidget(QWidget):
         params = {
             'raw_xyz': self.raw_xyz, 'xyz_headers': self.xyz_headers, 'idxXYZ': idxXYZ,
             'cell_data': self.cell_data, 'idxCELL': idxCELL, 'hasOut': hasOut, 'alignedEnergies': alignedEnergies,
-            'targetElem': self.cb_elem.currentText(), 'dt_fs': self.spin_dt.value(), 'Temp_K': self.spin_T.value(),
+            'targetElem': self.cb_elem.currentText(), 
+            'anionChoice': self.cb_anion.currentText().strip(),
+            'r_cut': self.spin_rcut.value(),
+            'dt_fs': self.spin_dt.value(), 'Temp_K': self.spin_T.value(),
             'startFrame': self.spin_start.value(), 'endFrame': endFrame, 'comMode': self.cb_com.currentText()
         }
         self.btn_calc.setEnabled(False); self.worker = AIMDCalcWorker(params)
@@ -280,16 +323,24 @@ class AIMDMainWidget(QWidget):
         self.plot_data['endFrame'] = end_val
         self.plot_data['Temp_K'] = self.spin_T.value()
 
-        self.metric_edits['D_total (cm\u00b2/s):'].setText(f"{result['D_tot']:.2e}")
-        self.metric_edits['Collective D_\u03c3 (cm\u00b2/s):'].setText(f"{result['D_sigma']:.2e}")
+        self.metric_edits['D_total (cm²/s):'].setText(f"{result['D_tot']:.2e}")
+        self.metric_edits['Collective D_σ (cm²/s):'].setText(f"{result['D_sigma']:.2e}")
         self.metric_edits['Haven Ratio (H_R):'].setText(f"{result['Haven_Ratio']:.3f}")
-        self.metric_edits['D_a (cm\u00b2/s):'].setText(f"{result['D_a']:.2e}")
-        self.metric_edits['D_b (cm\u00b2/s):'].setText(f"{result['D_b']:.2e}")
-        self.metric_edits['D_c (cm\u00b2/s):'].setText(f"{result['D_c']:.2e}")
-        self.metric_edits['Motion Index \u03b1:'].setText(f"{result['Alpha']:.3f}" if result['Alpha'] else "N/A")
-        self.metric_edits['Viscosity \u03b7 (cP):'].setText(f"{result['Visc_cP']:.2f}" if result['Visc_cP'] else "\u221e (Solid)")
-        self.metric_edits['Avg B-factor (\u00c5\u00b2):'].setText(f"{result['Avg_B']:.2f}")
-        self.metric_edits['Avg Gyration Rg (\u00c5):'].setText(f"{result['Avg_Rg']:.3f}")
+        self.metric_edits['D_a (cm²/s):'].setText(f"{result['D_a']:.2e}")
+        self.metric_edits['D_b (cm²/s):'].setText(f"{result['D_b']:.2e}")
+        self.metric_edits['D_c (cm²/s):'].setText(f"{result['D_c']:.2e}")
+        
+        # 刷新主对角化张量指标
+        e1, e2, e3 = result['eig_vals']
+        self.metric_edits['D1_principal (cm²/s):'].setText(f"{e1:.2e}")
+        self.metric_edits['D2_second (cm²/s):'].setText(f"{e2:.2e}")
+        self.metric_edits['D3_minor (cm²/s):'].setText(f"{e3:.2e}")
+        self.metric_edits['Anisotropy (FA):'].setText(f"{result['anisotropy_fa']:.3f}")
+
+        self.metric_edits['Motion Index α:'].setText(f"{result['Alpha']:.3f}" if result['Alpha'] else "N/A")
+        self.metric_edits['Viscosity η (cP):'].setText(f"{result['Visc_cP']:.2f}" if result['Visc_cP'] else "∞ (Solid)")
+        self.metric_edits['Avg B-factor (Å²):'].setText(f"{result['Avg_B']:.2f}")
+        self.metric_edits['Avg Gyration Rg (Å):'].setText(f"{result['Avg_Rg']:.3f}")
 
         self.ax_top.clear()
         elem_name = self.cb_elem.currentText()
@@ -334,7 +385,19 @@ class AIMDMainWidget(QWidget):
                 elif '3D Line Proj.' in style: AIMDPlotter.plot_3d_line_projections_fel(fig, ax, x, y, xlab, ylab, T)
                 elif '1D Profile' in style: AIMDPlotter.plot_1d_profile_fel(fig, ax, x, xlab, T)
         
-        if 'Collective vs Tracer' in mode or 'Haven' in mode:
+        if '3D Diffusion Tensor Ellipsoid' in mode or 'Ellipsoid' in mode:
+            AIMDPlotter.plot_diffusion_ellipsoid(fig, pd['eig_vals'], pd['eig_vecs'], pd['anisotropy_fa'])
+        elif 'Cage Hopping Transition Matrix' in mode:
+            if pd.get('cage_results') is not None:
+                AIMDPlotter.plot_cage_transition_matrix(fig, ax, pd['cage_results'])
+            else:
+                ax.text(0.5, 0.5, "No framework anion specified or detected.", ha='center', va='center')
+        elif 'Cage Residence Lifetimes' in mode:
+            if pd.get('cage_results') is not None:
+                AIMDPlotter.plot_cage_lifetimes(fig, ax, pd['cage_results'])
+            else:
+                ax.text(0.5, 0.5, "No framework anion specified or detected.", ha='center', va='center')
+        elif 'Collective vs Tracer' in mode or 'Haven' in mode:
             AIMDPlotter.plot_haven_comparison(fig, ax, pd['time_ps_trunc'], pd['msd_trunc'], pd['msd_col_trunc'], pd['fit_msd_tot'], pd['fit_msd_col'], pd.get('Haven_Ratio', 1.0), elem_name)
         elif 'Velocity Autocorrelation' in mode or 'VACF' in mode:
             AIMDPlotter.plot_vacf(fig, ax, pd['time_vacf_ps'], pd['vacf'], elem_name)
@@ -572,7 +635,6 @@ class AIMDMainWidget(QWidget):
             QMessageBox.information(self, "Success", "CHGCAR exported successfully with periodic grid aligned!")
 
     def export_data(self):
-        import itertools
         pd = self.plot_data
         if not pd or 'time_ps_full' not in pd: return
         dlg = ExportDialog(self)
@@ -633,16 +695,21 @@ class AIMDMainWidget(QWidget):
                             f.write("\t".join([f"{x:.6f}" if isinstance(x, (float, np.floating)) else str(x) for x in row]) + "\n")
 
                 elif choice == 3:
-                    with open(os.path.join(out_dir, '04_MD_PhysChem_Report.txt'), 'w') as f:
-                        f.write("=== AIMD Physicochemical Properties Report ===\n")
+                    with open(os.path.join(out_dir, '04_MD_PhysChem_and_Tensor_Report.txt'), 'w') as f:
+                        f.write("=== AIMD Physicochemical & 3D Tensor Report ===\n")
                         f.write(f"Temperature T:\t{T:.1f} K\n")
                         f.write(f"Start Frame (Eq.):\t{pd.get('startFrame', 1)}\n")
                         f.write(f"End Frame:\t{pd.get('endFrame', len(pd['time_ps_full']))}\n")
-                        f.write("-" * 45 + "\n")
-                        for label in ['D_total (cm\u00b2/s):', 'Collective D_\u03c3 (cm\u00b2/s):', 'Haven Ratio (H_R):', 'D_a (cm\u00b2/s):', 'D_b (cm\u00b2/s):', 'D_c (cm\u00b2/s):', 'Viscosity \u03b7 (cP):', 'Motion Index \u03b1:', 'Avg B-factor (\u00c5\u00b2):', 'Avg Gyration Rg (\u00c5):']:
-                            val = self.metric_edits[label].text()
-                            clean_label = label.replace('\u00b2', '^2').replace('\u00c5', 'A').replace('\u03b7', 'eta').replace('\u03b1', 'alpha').replace('\u03c3', 'sigma')
-                            f.write(f"{clean_label}\t{val}\n")
+                        f.write("-" * 55 + "\n")
+                        for k, v in self.metric_edits.items():
+                            f.write(f"{k}\t{v.text()}\n")
+                        f.write("\n=== 3D Diffusion Tensor Matrix D_ij (cm^2/s) ===\n")
+                        for row in pd['D_tensor']:
+                            f.write("\t".join([f"{x:.6e}" for x in row]) + "\n")
+                        f.write("\n=== Eigenvalues (D1, D2, D3) & Principal Axis Eigenvectors ===\n")
+                        for i in range(3):
+                            v = pd['eig_vecs'][:, i]
+                            f.write(f"Axis {i+1} (D={pd['eig_vals'][i]:.4e} cm^2/s):\t[{v[0]:.4f}, {v[1]:.4f}, {v[2]:.4f}]\n")
 
                 elif choice == 4:
                     with open(os.path.join(out_dir, '05_MD_FEL_Landscapes.txt'), 'w') as f:
@@ -689,6 +756,18 @@ class AIMDMainWidget(QWidget):
                         f.write("Wavenumber(cm^-1)\tVDOS(arb_units)\n")
                         for w, v in zip(pd['freq_cm'], pd['vdos']):
                             f.write(f"{w:.4f}\t{v:.6e}\n")
+
+                elif choice == 8:
+                    if pd.get('cage_results') is not None:
+                        cage_res = pd['cage_results']
+                        with open(os.path.join(out_dir, '09_MD_Coordination_Cage_Hopping.txt'), 'w') as f:
+                            f.write(f"=== Part 1: Coordination Cage Transition Probability Matrix [{cage_res.get('anion_target')}] ===\n")
+                            f.write("Source\\Target\t" + "\t".join(cage_res['state_names']) + "\n")
+                            for i, row in enumerate(cage_res['trans_prob']):
+                                f.write(cage_res['state_names'][i] + "\t" + "\t".join([f"{x:.4f}" for x in row]) + "\n")
+                            f.write("\n=== Part 2: Mean Residence Lifetimes (ps) ===\n")
+                            for k, v in cage_res['mean_lifetimes'].items():
+                                f.write(f"{k}\t{v:.4f}\n")
 
             QMessageBox.information(self, "Success", "Selected data exported successfully for Origin!")
         except Exception as e: 

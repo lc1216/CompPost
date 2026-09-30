@@ -3,7 +3,7 @@ import numpy as np
 from scipy.interpolate import RegularGridInterpolator
 
 class ChgcarParser:
-    """VASP CHGCAR / LOCPOT 格式核心计算引擎"""
+    """VASP CHGCAR / LOCPOT 格式核心计算引擎与界面物理分析器"""
 
     @staticmethod
     def parse_chgcar_file(filepath):
@@ -16,6 +16,59 @@ class ChgcarParser:
         filename = os.path.basename(filepath).upper()
         is_locpot = "LOCPOT" in filename
         return struct, total_data, diff_data, is_locpot
+
+    @staticmethod
+    def parse_bader_acf(acf_path):
+        """
+        解析包含 ELEMENT, X, Y, Z, CHARGE, ZVAL, ZVAL-CHARGE 列的 Bader 输出文件 (.out / .dat / .txt)
+        返回: (elements, coords_cart, net_charges)
+        """
+        if not os.path.exists(acf_path):
+            return None
+        elements = []
+        coords = []
+        net_charges = []
+        
+        with open(acf_path, 'r', encoding='utf-8', errors='ignore') as f:
+            lines = [l.strip() for l in f if l.strip()]
+
+        target_col_idx = 6  # 默认第 7 列 (ZVAL-CHARGE)
+
+        for line in lines:
+            parts = line.split()
+            if not parts:
+                continue
+
+            # 检测表头确定 ZVAL-CHARGE 列索引
+            if "ELEMENT" in parts and "ZVAL-CHARGE" in parts:
+                try:
+                    target_col_idx = parts.index("ZVAL-CHARGE")
+                except ValueError:
+                    target_col_idx = 6
+                continue
+
+            # 跨过虚线分割线
+            if line.startswith('---') or line.startswith('___'):
+                continue
+
+            # 解析数据行
+            if len(parts) >= max(5, target_col_idx + 1):
+                try:
+                    elem = parts[0]
+                    # 判断第一列是否为元素符号
+                    if elem[0].isalpha():
+                        x, y, z = float(parts[1]), float(parts[2]), float(parts[3])
+                        val_charge = float(parts[target_col_idx])
+                        elements.append(elem)
+                        coords.append([x, y, z])
+                        net_charges.append(val_charge)
+                except (ValueError, IndexError):
+                    continue
+
+        if not net_charges:
+            return None
+
+        return elements, np.array(coords), np.array(net_charges)
 
     @staticmethod
     def calculate_planar_average(density_3d, lattice_matrix, axis=2, is_locpot=False):
@@ -45,7 +98,7 @@ class ChgcarParser:
 
     @staticmethod
     def macroscopic_average(profile, dist_axis, window_width):
-        """双重滑动宏观平均卷积滤波 (严谨保证输出维度恒等于输入长度)"""
+        """双重滑动宏观平均卷积滤波"""
         if len(dist_axis) < 2 or window_width <= 0:
             return profile
         dz = dist_axis[1] - dist_axis[0]
@@ -53,20 +106,29 @@ class ChgcarParser:
         if n_points < 2:
             return profile
         
-        # 归一化矩形卷积核
         kernel = np.ones(n_points) / n_points
-        
-        # 计算左右填充量
         pad_left = n_points // 2
         pad_right = n_points - 1 - pad_left
-        
-        # 严格进行周期性边界填充
         padded = np.pad(profile, (pad_left, pad_right), mode='wrap')
-        
-        # 采用 'valid' 模式卷积，卷积结果长度恒等于 len(profile)
         macro = np.convolve(padded, kernel, mode='valid')
-        
         return macro
+
+    @staticmethod
+    def calculate_interface_dipole(macro_profile, dist_axis, cross_area):
+        """根据滑动宏观平均静电势估计界面电势阶跃 ΔV 与面偶极矩 μ"""
+        n_pts = len(macro_profile)
+        if n_pts < 20:
+            return 0.0, 0.0, 0.0, 0.0
+        
+        q1 = int(n_pts * 0.15); q2 = int(n_pts * 0.35)
+        q3 = int(n_pts * 0.65); q4 = int(n_pts * 0.85)
+        
+        v_left = np.mean(macro_profile[q1:q2])
+        v_right = np.mean(macro_profile[q3:q4])
+        delta_v = v_right - v_left
+        dipole_density_debye = 0.02654 * delta_v
+        
+        return delta_v, v_left, v_right, dipole_density_debye
 
     @staticmethod
     def compute_charge_difference(grid_ab, grid_a, grid_b):
@@ -77,29 +139,23 @@ class ChgcarParser:
 
     @staticmethod
     def slice_arbitrary_plane(density_3d, lattice_matrix, hkl=(1, 1, 1), frac_pos=0.5, n_pts=250):
-        """
-        严谨计算切平面与单胞 12 条棱的物理截交多边形，并在单胞内进行三维三线性插值
-        返回: (X_cart, Y_cart, masked_slice, poly_2d, u_name, v_name)
-        """
+        """严谨计算切平面与单胞 12 条棱的物理截交多边形，并在单胞内进行三维三线性插值"""
         from matplotlib.path import Path
         
         h, k, l = hkl
         if h == 0 and k == 0 and l == 0:
             hkl = (0, 0, 1); h, k, l = 0, 0, 1
 
-        # 倒格子法向量 n
         recip_lattice = 2 * np.pi * np.linalg.inv(lattice_matrix).T
         normal_vec = h * recip_lattice[0] + k * recip_lattice[1] + l * recip_lattice[2]
         n_unit = normal_vec / np.linalg.norm(normal_vec)
 
-        # 8 个单胞顶点的笛卡尔绝对坐标
         corners_frac = np.array([
             [0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0],
             [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]
         ], dtype=float)
         corners_cart = corners_frac @ lattice_matrix
 
-        # 12 条棱的线段定义 (起止点索引)
         edges = [
             (0, 1), (0, 2), (0, 4), (1, 3), (1, 5), (2, 3),
             (2, 6), (3, 7), (4, 5), (4, 6), (5, 7), (6, 7)
@@ -109,7 +165,6 @@ class ChgcarParser:
         d_min, d_max = np.min(proj_vals), np.max(proj_vals)
         d_plane = d_min + frac_pos * (d_max - d_min)
 
-        # 求切面与 12 条棱的交点
         intersect_pts = []
         for i1, i2 in edges:
             p1, p2 = corners_cart[i1], corners_cart[i2]
@@ -124,38 +179,33 @@ class ChgcarParser:
                 pt = p1 + t * (p2 - p1)
                 intersect_pts.append(pt)
 
-        # 去重
         unique_pts = []
         for pt in intersect_pts:
             if not any(np.linalg.norm(pt - u) < 1e-4 for u in unique_pts):
                 unique_pts.append(pt)
 
-        # 若交点不足以构成多边形（如切在最外侧顶点或外部）
+        # 保证无论如何都返回长度恒为 8 的元组，防止解包崩溃
         if len(unique_pts) < 3:
-            return None, None, None, None, "", ""
+            return None, None, None, None, None, (None, None), d_plane, n_unit
 
         unique_pts = np.array(unique_pts)
         center_cart = np.mean(unique_pts, axis=0)
 
-        # 构建切平面内的正交局部基底 (u_vec, v_vec)
         ref = np.array([1.0, 0.0, 0.0]) if abs(n_unit[0]) < 0.8 else np.array([0.0, 1.0, 0.0])
         u_vec = np.cross(n_unit, ref)
         u_vec /= np.linalg.norm(u_vec)
         v_vec = np.cross(n_unit, u_vec)
 
-        # 将三维交点投影至 (u, v) 局部坐标系
         pts_rel = unique_pts - center_cart
         u_coords = pts_rel @ u_vec
         v_coords = pts_rel @ v_vec
 
-        # 按极角排序以构建闭合截面多边形
         angles = np.arctan2(v_coords, u_coords)
         order = np.argsort(angles)
         u_sorted = u_coords[order]
         v_sorted = v_coords[order]
         poly_2d = np.column_stack([u_sorted, v_sorted])
 
-        # 获取切面多边形的紧致外接边界框
         u_min, u_max = np.min(u_sorted), np.max(u_sorted)
         v_min, v_max = np.min(v_sorted), np.max(v_sorted)
         margin_u = (u_max - u_min) * 0.08
@@ -165,7 +215,6 @@ class ChgcarParser:
         v_lin = np.linspace(v_min - margin_v, v_max + margin_v, n_pts)
         U, V = np.meshgrid(u_lin, v_lin, indexing='ij')
 
-        # 笛卡尔采样网格
         sample_cart = (
             center_cart[None, None, :] + 
             U[:, :, None] * u_vec[None, None, :] + 
@@ -175,7 +224,6 @@ class ChgcarParser:
         inv_cell = np.linalg.inv(lattice_matrix)
         sample_frac = (sample_cart @ inv_cell) % 1.0
 
-        # 三线性插值
         nx, ny, nz = density_3d.shape
         grid_ext = np.pad(density_3d, ((0, 1), (0, 1), (0, 1)), mode='wrap')
         xs = np.linspace(0, 1, nx + 1)
@@ -185,11 +233,9 @@ class ChgcarParser:
         interp = RegularGridInterpolator((xs, ys, zs), grid_ext, bounds_error=False, fill_value=0.0)
         slice_vals = interp(sample_frac)
 
-        # 利用多边形路径遮罩，单胞截面外部设为 NaN（空白透明）
         path = Path(poly_2d)
         flat_pts = np.column_stack([U.ravel(), V.ravel()])
         mask = path.contains_points(flat_pts).reshape(U.shape)
-        
         masked_slice = np.where(mask, slice_vals, np.nan)
 
-        return U, V, masked_slice, poly_2d, "u (In-plane Å)", "v (In-plane Å)"
+        return U, V, masked_slice, poly_2d, center_cart, (u_vec, v_vec), d_plane, n_unit

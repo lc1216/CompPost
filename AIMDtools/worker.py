@@ -1,4 +1,5 @@
 import numpy as np
+from scipy.spatial.distance import cdist
 from PyQt6.QtCore import QThread, pyqtSignal
 
 class AIMDCalcWorker(QThread):
@@ -26,10 +27,14 @@ class AIMDCalcWorker(QThread):
                 raise ValueError("无法解析 XYZ 轨迹文件的原子总数！")
 
             targetIndices, frameworkIndices = [], []
+            atom_species = []
+
             for i in range(N_total):
                 pts = self.p['raw_xyz'][hLine1 + 1 + i].strip().split()
                 if len(pts) >= 4:
-                    if pts[0] == self.p['targetElem']:
+                    sym = pts[0]
+                    atom_species.append(sym)
+                    if sym == self.p['targetElem']:
                         targetIndices.append(i)
                     else:
                         frameworkIndices.append(i)
@@ -77,7 +82,7 @@ class AIMDCalcWorker(QThread):
                 unwrappedCartAll -= (com_all - com_all[0:1, :, :])
 
             # 提取目标原子轨迹
-            self.progress.emit("📊 正在计算各向异性扩散与协同输运矩阵 (Tracer/Collective MSD)...")
+            self.progress.emit("📊 正在计算各向异性扩散与协同输运矩阵...")
             unwrappedCart = unwrappedCartAll[:, targetIndices, :]
             N_tgt = len(targetIndices)
             time_ps_full = np.arange(numFrames) * self.p['dt_fs'] / 1000.0
@@ -95,7 +100,6 @@ class AIMDCalcWorker(QThread):
             disp_b = np.sum(disp * ub, axis=2)
             disp_c = np.sum(disp * uc, axis=2)
 
-            # 单粒子示踪 MSD
             msd_full = np.mean(np.sum(disp**2, axis=2), axis=1)
             msd_a_full = np.mean(disp_a**2, axis=1)
             msd_b_full = np.mean(disp_b**2, axis=1)
@@ -160,7 +164,112 @@ class AIMDCalcWorker(QThread):
             rmsf_b_trunc = np.sqrt(np.mean((np.sum(fluct_t * ub, axis=2))**2, axis=0))
             rmsf_c_trunc = np.sqrt(np.mean((np.sum(fluct_t * uc, axis=2))**2, axis=0))
 
-            # 线性拟合
+            # ----------------- 1. 3D 扩散张量协方差矩阵与特征值分解 -----------------
+            self.progress.emit("🧭 正在计算 3D 扩散协方差张量与对角化特征轴...")
+            cov_tensor_time = np.zeros((numFrames, 3, 3))
+            for a in range(3):
+                for b in range(a, 3):
+                    val = np.mean(disp[:, :, a] * disp[:, :, b], axis=1)
+                    cov_tensor_time[:, a, b] = val
+                    cov_tensor_time[:, b, a] = val
+
+            D_tensor = np.zeros((3, 3))
+            if len(time_ps_trunc) > 2:
+                for a in range(3):
+                    for b in range(3):
+                        p_cov = np.polyfit(time_ps_trunc, cov_tensor_time[idx_range, a, b], 1)
+                        D_tensor[a, b] = max(0.0, 0.5 * p_cov[0]) * 1e-4
+
+            eig_vals, eig_vecs = np.linalg.eigh(D_tensor)
+            sort_order = np.argsort(eig_vals)[::-1]
+            eig_vals = np.maximum(0.0, eig_vals[sort_order])
+            eig_vecs = eig_vecs[:, sort_order]
+
+            d_mean = np.mean(eig_vals)
+            fa_num = np.sqrt(1.5 * np.sum((eig_vals - d_mean)**2))
+            fa_den = np.sqrt(np.sum(eig_vals**2)) + 1e-15
+            anisotropy_fa = float(fa_num / fa_den)
+
+            # ----------------- 🌟 2. 动态阴离子/基团配位多面体跃迁网络 -----------------
+            cage_results = None
+            anion_choice = self.p.get('anionChoice', 'O')
+            r_cut = self.p.get('r_cut', 3.0)
+            
+            # 判定阴离子类型 (单原子 / 多原子阴离子基团)
+            target_framework_pos = None
+            n_trunc = len(time_ps_trunc)
+            unwrapped_all_trunc = unwrappedCartAll[idx_range]
+
+            if anion_choice in ["PO4 (Phosphate)", "SO4 (Sulfate)", "SiO4 (Silicate)", "VO4 (Vanadate)"]:
+                # 聚阴离子基团模式：提取中心原子作为基团质心
+                center_sym = anion_choice[:1] if anion_choice.startswith(('P', 'S', 'V')) else "Si"
+                center_indices = [i for i, s in enumerate(atom_species) if s == center_sym]
+                if center_indices:
+                    self.progress.emit(f"🕸️ 正在追踪聚阴离子基团 [{anion_choice}] 质心配位网络...")
+                    target_framework_pos = unwrapped_all_trunc[:, center_indices, :]
+            else:
+                # 单原子/混合配体阴离子模式（如 O, S, F, Cl 等）
+                # 支持用户输入多个元素（用逗号或斜杠隔开，如 "O, F"）
+                selected_elements = [x.strip() for x in anion_choice.replace('/', ',').split(',') if x.strip()]
+                matched_indices = [i for i, s in enumerate(atom_species) if s in selected_elements]
+                if matched_indices:
+                    self.progress.emit(f"🕸️ 正在追踪阴离子配体 {selected_elements} 配位网络...")
+                    target_framework_pos = unwrapped_all_trunc[:, matched_indices, :]
+
+            if target_framework_pos is not None and target_framework_pos.shape[1] > 0:
+                cn_timeline = np.zeros((n_trunc, N_tgt), dtype=int)
+
+                for f in range(n_trunc):
+                    dists = cdist(unwrappedCart_trunc[f], target_framework_pos[f])
+                    cn_timeline[f] = np.sum(dists <= r_cut, axis=1)
+
+                # 将配位数分类映射为微观笼状态:
+                state_timeline = np.zeros_like(cn_timeline)
+                state_timeline[cn_timeline <= 3] = 0
+                state_timeline[cn_timeline == 4] = 1
+                state_timeline[cn_timeline == 5] = 2
+                state_timeline[cn_timeline == 6] = 3
+                state_timeline[cn_timeline >= 7] = 4
+
+                state_names = ["Low (≤3)", "CN=4 (Tet)", "CN=5 (Penta)", "CN=6 (Oct)", "High (≥7)"]
+                n_states = 5
+
+                trans_matrix = np.zeros((n_states, n_states), dtype=int)
+                for m in range(N_tgt):
+                    s_curr = state_timeline[:-1, m]
+                    s_next = state_timeline[1:, m]
+                    for sc, sn in zip(s_curr, s_next):
+                        trans_matrix[sc, sn] += 1
+
+                row_sums = trans_matrix.sum(axis=1, keepdims=True)
+                trans_prob = np.divide(trans_matrix, row_sums, out=np.zeros_like(trans_matrix, dtype=float), where=row_sums != 0)
+
+                dt_step_ps = self.p['dt_fs'] / 1000.0
+                dwell_times = {i: [] for i in range(n_states)}
+                for m in range(N_tgt):
+                    curr_state = state_timeline[0, m]
+                    curr_len = 1
+                    for f in range(1, n_trunc):
+                        if state_timeline[f, m] == curr_state:
+                            curr_len += 1
+                        else:
+                            dwell_times[curr_state].append(curr_len * dt_step_ps)
+                            curr_state = state_timeline[f, m]
+                            curr_len = 1
+                    dwell_times[curr_state].append(curr_len * dt_step_ps)
+
+                mean_lifetimes = {state_names[i]: (np.mean(dwell_times[i]) if len(dwell_times[i]) > 0 else 0.0) 
+                                  for i in range(n_states)}
+
+                cage_results = {
+                    'anion_target': anion_choice,
+                    'state_names': state_names,
+                    'trans_prob': trans_prob,
+                    'mean_lifetimes': mean_lifetimes,
+                    'cn_timeline': cn_timeline
+                }
+
+            # 经典 MSD 线性拟合
             fit_msd_tot = np.zeros(len(time_ps_trunc))
             fit_msd_a = np.zeros(len(time_ps_trunc))
             fit_msd_b = np.zeros(len(time_ps_trunc))
@@ -257,6 +366,9 @@ class AIMDCalcWorker(QThread):
                 'D_tot': D_tot, 'D_a': D_a, 'D_b': D_b, 'D_c': D_c, 'D_sigma': D_sigma,
                 'Haven_Ratio': Haven_Ratio,
                 
+                'D_tensor': D_tensor, 'eig_vals': eig_vals, 'eig_vecs': eig_vecs, 'anisotropy_fa': anisotropy_fa,
+                'cage_results': cage_results,
+                
                 'rg_full': rg_full, 'rgx_full': rgx_full, 'rgy_full': rgy_full, 'rgz_full': rgz_full,
                 'rg_trunc': rg_trunc, 'rgx_trunc': rgx_trunc, 'rgy_trunc': rgy_trunc, 'rgz_trunc': rgz_trunc,
                 'pc1_full': pc1_full, 'pc2_full': pc2_full, 
@@ -273,7 +385,7 @@ class AIMDCalcWorker(QThread):
                 result['energies_full'] = e_rel_full
                 result['energies_trunc'] = e_rel_full[idx_range]
                 
-            self.progress.emit("✅ 动力学参数提取完毕！")
+            self.progress.emit("✅ 动力学与拓扑配位分析完毕！")
             self.finished.emit(result)
         except Exception as e:
             self.error.emit(f"分析失败: {str(e)}")

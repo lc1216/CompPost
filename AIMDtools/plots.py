@@ -1,5 +1,7 @@
 import numpy as np
+import matplotlib
 import mpl_toolkits.mplot3d  
+import matplotlib.colors as mcolors
 
 try:
     from scipy.ndimage import gaussian_filter
@@ -51,6 +53,98 @@ class AIMDPlotter:
         ax.set_xlim(0, max(1200, max_f + 100))
         ax.grid(True, linestyle='--', alpha=0.5)
         ax.legend(loc='upper right')
+
+    # ================= 🌟 3D 扩散张量椭球 =================
+    @staticmethod
+    def plot_diffusion_ellipsoid(fig, eig_vals, eig_vecs, fa_val):
+        fig.clf()
+        ax3d = fig.add_subplot(111, projection='3d')
+
+        u = np.linspace(0, 2 * np.pi, 50)
+        v = np.linspace(0, np.pi, 30)
+        x = np.outer(np.cos(u), np.sin(v))
+        y = np.outer(np.sin(u), np.sin(v))
+        z = np.outer(np.ones_like(u), np.cos(v))
+
+        r1 = np.sqrt(max(1e-14, eig_vals[0]))
+        r2 = np.sqrt(max(1e-14, eig_vals[1]))
+        r3 = np.sqrt(max(1e-14, eig_vals[2]))
+
+        pts = np.vstack([r1 * x.flatten(), r2 * y.flatten(), r3 * z.flatten()])
+        rot_pts = eig_vecs @ pts
+        X = rot_pts[0, :].reshape(x.shape)
+        Y = rot_pts[1, :].reshape(y.shape)
+        Z = rot_pts[2, :].reshape(z.shape)
+
+        radii = np.sqrt(X**2 + Y**2 + Z**2)
+        norm = mcolors.Normalize(vmin=radii.min(), vmax=radii.max())
+        colors = matplotlib.cm.viridis(norm(radii))
+
+        ax3d.plot_surface(X, Y, Z, facecolors=colors, alpha=0.6, rstride=2, cstride=2,
+                          edgecolor='none', antialiased=True)
+
+        colors_axis = ['#dc2626', '#16a34a', '#2563eb']
+        for i in range(3):
+            vec = eig_vecs[:, i] * max(r1, r2, r3) * 1.25
+            ax3d.quiver(0, 0, 0, vec[0], vec[1], vec[2], color=colors_axis[i], 
+                        arrow_length_ratio=0.15, lw=2.0, 
+                        label=f'Axis {i+1}: {eig_vals[i]:.2e} cm²/s')
+
+        limit = max(r1, r2, r3) * 1.35
+        ax3d.set_xlim([-limit, limit])
+        ax3d.set_ylim([-limit, limit])
+        ax3d.set_zlim([-limit, limit])
+
+        ax3d.set_title(f"3D Principal Diffusion Tensor Ellipsoid\nAnisotropy (FA) = {fa_val:.3f}", 
+                       fontsize=10, fontweight='bold')
+        ax3d.set_xlabel("X (Cartesian Å)", fontsize=8)
+        ax3d.set_ylabel("Y (Cartesian Å)", fontsize=8)
+        ax3d.set_zlabel("Z (Cartesian Å)", fontsize=8)
+        ax3d.legend(loc='upper right', fontsize=7.5)
+        ax3d.xaxis.set_pane_color((1, 1, 1, 0))
+        ax3d.yaxis.set_pane_color((1, 1, 1, 0))
+        ax3d.zaxis.set_pane_color((1, 1, 1, 0))
+        ax3d.view_init(elev=28, azim=45)
+
+    # ================= 🌟 局域配位跃迁网络图 =================
+    @staticmethod
+    def plot_cage_transition_matrix(fig, ax, cage_res):
+        names = cage_res['state_names']
+        trans_prob = cage_res['trans_prob']
+
+        im = ax.imshow(trans_prob, cmap='Blues', vmin=0, vmax=1.0)
+        ax.set_xticks(range(len(names)))
+        ax.set_yticks(range(len(names)))
+        ax.set_xticklabels(names, rotation=30, ha='right', fontsize=8.5)
+        ax.set_yticklabels(names, fontsize=8.5)
+        ax.set_title("Coordination Cage Transition Probability Matrix", fontsize=10, fontweight='bold')
+        ax.set_xlabel("Target Cage State j", fontsize=8.5)
+        ax.set_ylabel("Source Cage State i", fontsize=8.5)
+
+        for i in range(len(names)):
+            for j in range(len(names)):
+                val = trans_prob[i, j]
+                ax.text(j, i, f"{val:.2f}", ha='center', va='center', 
+                        color='white' if val > 0.5 else 'black', fontsize=8)
+        fig.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
+
+    @staticmethod
+    def plot_cage_lifetimes(fig, ax, cage_res):
+        names = cage_res['state_names']
+        lifetimes = cage_res['mean_lifetimes']
+        vals = [lifetimes[k] for k in names]
+        colors = ['#94a3b8', '#38bdf8', '#fbbf24', '#f87171', '#c084fc']
+        bars = ax.bar(names, vals, color=colors, edgecolor='black', alpha=0.85, width=0.5)
+
+        for bar in bars:
+            h = bar.get_height()
+            ax.text(bar.get_x() + bar.get_width()/2., h + 0.005, f"{h:.2f} ps", 
+                    ha='center', va='bottom', fontsize=8, fontweight='bold')
+
+        ax.set_title("Coordination Cage Residence Lifetimes ⟨τ⟩", fontsize=10, fontweight='bold')
+        ax.set_ylabel("Mean Lifetime (ps)", fontsize=8.5)
+        ax.set_xticklabels(names, rotation=30, ha='right', fontsize=8.5)
+        ax.grid(True, linestyle=':', alpha=0.6, axis='y')
 
     @staticmethod
     def plot_density(fig, ax, x, y, xlab, ylab):
