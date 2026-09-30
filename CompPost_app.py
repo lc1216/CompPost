@@ -12,16 +12,15 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QHBoxLayout,
 from PyQt6.QtGui import QFont
 from PyQt6.QtCore import Qt
 
-# 📦 导入 8 大功能模块
+# 📦 导入 8 大解耦微工具链套件模块
 from Trajtools import TrajExtractWidget as Mod2_TrajExtract
-from FreezeDefecttools import FreezeDefectMainWidget as Mod3_Freeze
+from Chgcartools import ChgcarMainWidget as Mod3_Chgcar
 from BVELtools import BVELMainWidget as Mod5_BVEL
-
 from AIMDtools import AIMDMainWidget as Mod6_AIMD
 from PDOStools import PDOSMainWidget as Mod8_PDOS
 from HopTracktools import HopTrackMainWidget as Mod9_HopTrack
 from PolyStraintools import PolyStrainMainWidget as Mod10_PolyStrain
-from Settingstools import SettingsMainWidget as Mod7_Settings
+from Settingstools import SettingsMainWidget as Mod7_Settings, ThemeManager
 
 class CompPostApp(QMainWindow):
     def __init__(self):
@@ -77,9 +76,10 @@ class CompPostApp(QMainWindow):
             }
         """)
 
+        # 路由定义表 (已同步更新 Tab 2 为全新 CHGCAR 电荷密度分析工具)
         self.routes = [
             {"name": "1. Trajectory & Structures", "class": Mod2_TrajExtract, "instance": None},
-            {"name": "2. Freeze & Defect", "class": Mod3_Freeze, "instance": None},
+            {"name": "2. Charge Density (CHGCAR)", "class": Mod3_Chgcar, "instance": None},
             {"name": "3. BVEL Landscape", "class": Mod5_BVEL, "instance": None},
             {"name": "4. AIMD Transport", "class": Mod6_AIMD, "instance": None},
             {"name": "5. Quantum PDOS", "class": Mod8_PDOS, "instance": None},
@@ -106,8 +106,7 @@ class CompPostApp(QMainWindow):
 
         self.tab_bar.currentChanged.connect(self.switch_module)
 
-        # 启动时加载主题并默认打开第 1 个模块
-        from Settingstools import ThemeManager
+        # 启动时读取持久化主题配置并刷新视窗
         cfg = ThemeManager.load_saved_config()
         Mod7_Settings.apply_settings(cfg["theme"], cfg["font"], cfg["size"], show_msg=False, parent_window=self)
         self.tab_bar.setCurrentIndex(0)
@@ -115,6 +114,7 @@ class CompPostApp(QMainWindow):
     def switch_module(self, index):
         self.main_stack.setCurrentIndex(index)
         route = self.routes[index]
+        # 懒加载初始化，节省启动开销
         if route["instance"] is None:
             container = self.pages[index]
             lay = QVBoxLayout(container)
@@ -126,7 +126,7 @@ class CompPostApp(QMainWindow):
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
-    app.setFont(QFont("Arial", 10))
+    app.setFont(QFont("Segoe UI", 10))
     
     window = CompPostApp()
     window.show()

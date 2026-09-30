@@ -10,14 +10,14 @@ if BASE_DIR not in sys.path:
 
 from PyQt6.QtWidgets import QApplication, QMainWindow
 from PyQt6.QtGui import QFont
-from FreezeDefecttools.view import FreezeDefectMainWidget
+from Chgcartools.view import ChgcarMainWidget
 
-class FreezeDefectStandaloneWindow(QMainWindow):
+class ChgcarStandaloneWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("FreezeDefecttools - Crystal Freeze & Defect Engineering Suite")
-        self.resize(1380, 840)
-        self.setCentralWidget(FreezeDefectMainWidget(self))
+        self.setWindowTitle("Chgcartools - VASP CHGCAR Planar Average & Charge Density Suite")
+        self.resize(1360, 840)
+        self.setCentralWidget(ChgcarMainWidget(self))
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
@@ -58,7 +58,7 @@ if __name__ == "__main__":
             font-weight: bold;
         }
         QPushButton#btnSuccess:hover, QPushButton[objectName="btnSuccess"]:hover { background-color: #059669; }
-        QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QTextEdit {
+        QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QTableWidget {
             border: 1px solid #cbd5e1; 
             border-radius: 4px; 
             padding: 3px 6px; 
@@ -66,6 +66,6 @@ if __name__ == "__main__":
         }
     """)
 
-    win = FreezeDefectStandaloneWindow()
+    win = ChgcarStandaloneWindow()
     win.show()
     sys.exit(app.exec())
