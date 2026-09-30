@@ -3,7 +3,7 @@ import os
 import warnings
 warnings.filterwarnings("ignore")
 
-# 🌟 自动将项目上级目录加入环境变量，彻底防止包寻址失败
+# 🌟 动态环境变量注入，杜绝 ModuleNotFoundError
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
@@ -15,8 +15,8 @@ from Chgcartools.view import ChgcarMainWidget
 class ChgcarStandaloneWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Chgcartools - VASP CHGCAR Planar Average & Charge Density Suite")
-        self.resize(1360, 840)
+        self.setWindowTitle("Chgcartools - Planar Average, Work Function & Charge Transfer Suite")
+        self.resize(1420, 880)
         self.setCentralWidget(ChgcarMainWidget(self))
 
 if __name__ == "__main__":
