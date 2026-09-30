@@ -1,10 +1,3 @@
----
-
-name: micro-toolchain-desktop-architecture
-description: Architect, decouple, and refactor monolithic PyQt6/PySide scientific desktop applications into self-contained micro-tool suites. Each sub-tool operates independently with its own entry point and can be aggregated into a unified master workspace.
-
----
-
 # Micro-Toolchain Desktop Architecture
 
 This skill guides the design, decoupling, and refactoring of scientific Python desktop applications (PyQt6/PySide6) into standalone micro-tools that can also plug into a unified master workspace.
@@ -16,6 +9,25 @@ This skill guides the design, decoupling, and refactoring of scientific Python d
 3. **Widget Contract Interface**: The primary UI class in `view.py` inherits from `QWidget` and takes `parent_widget=None` as its argument. This enables seamless embedding as a tab or stack page in the master application.
 4. **Data Parser Inward Migration**: Do not maintain a shared monolithic utility like `cv_utils.py`. Migrate and inline only the necessary format parsing routines directly into each tool's `utils.py` or `core.py`.
 5. **Decoupled Styling & Persistence**: Manage visual themes and preferences via a dedicated settings tool that persists configuration to disk (e.g. JSON in user home) and synchronizes both Qt stylesheets and Matplotlib runtime parameters.
+
+## Scientific Plotting Typography & Symbols
+
+To ensure maximum cross-platform compatibility, prevent rendering artifacts, and maintain professional academic aesthetics in Matplotlib:
+
+1. **Avoid LaTeX Escaping for Simple Math**: Do NOT use complex LaTeX wrapping (`\(...\)`, `\mathrm{}`, etc.) for simple labels. This often causes backslash leakage (e.g., `\(q_4\)` or `\(d_{\mathrm{M-M}}\)` appearing literally on axes).
+2. **Use Plain Unicode**: Rely on plain text and standard Unicode characters for subscripts, superscripts, and scientific symbols.
+* **Good**: `q₄`, `q₆`, `d(M-M)`, `Å`, `≥`, `P(τ)`, `Γ = 0.233 ps⁻¹`
+* **Bad**: `\(q_4\)`, `\(d_{\mathrm{M-M}}\)`, `\(\mathrm{\AA}\)`, `P(\tau)`
+
+
+3. **Disable Scientific Notation Offsets**: Highly symmetric systems (e.g., identical atomic volumes, narrow-variance distances) cause near-zero-variance distributions, triggering Matplotlib's default `useOffset=True` which adds unreadable `1e-6+...` or `+3.822e1` floating scientific artifacts at the edges of axes. Always explicitly disable this for numeric axes:
+```python
+from matplotlib.ticker import ScalarFormatter
+ax.yaxis.set_major_formatter(ScalarFormatter(useOffset=False))
+ax.xaxis.set_major_formatter(ScalarFormatter(useOffset=False))
+```
+
+
 
 ## Standard Micro-Tool Structure
 
@@ -52,7 +64,7 @@ from tools.view import MainWidget
 class StandaloneWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle(" Suite - Standalone")
+        self.setWindowTitle("Suite - Standalone")
         self.resize(1360, 820)
         self.setCentralWidget(MainWidget(self))
 
@@ -76,15 +88,15 @@ __all__ = ['MainWidget']
 
 ```python
 from PyQt6.QtWidgets import QMainWindow, QStackedWidget, QTabBar, QVBoxLayout, QWidget
-from tools import MainWidget
-from tools import MainWidget
+from toolsA import MainWidgetA
+from toolsB import MainWidgetB
 
 class MasterWorkspaceApp(QMainWindow):
     def __init__(self):
         super().__init__()
         self.routes = [
-            {"name": "Tool A", "class": MainWidget, "instance": None},
-            {"name": "Tool B", "class": MainWidget, "instance": None},
+            {"name": "Tool A", "class": MainWidgetA, "instance": None},
+            {"name": "Tool B", "class": MainWidgetB, "instance": None},
         ]
         self.init_ui()
 
