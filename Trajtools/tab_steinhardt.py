@@ -5,7 +5,7 @@ from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPu
                              QLabel, QFileDialog, QMessageBox, QGroupBox, 
                              QComboBox, QDoubleSpinBox, QTableWidget,
                              QTableWidgetItem, QHeaderView, QLineEdit, QSplitter)
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QThread, pyqtSignal
 import matplotlib
 matplotlib.use('qtagg')
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
@@ -62,13 +62,41 @@ def compute_local_steinhardt(coords, elements, cell, center_indices, ligand_filt
         for l in l_list:
             q_m_sum = 0.0
             for m in range(-l, l + 1):
-                y_lm = sph_harm(m, l, phi, theta)
+                # scipy.special.sph_harm(m, n, theta, phi)：theta 为极角(自 +z 轴的余纬角), phi 为方位角。
+                # 原代码把 (phi, theta) 写反，会导致所有 Y_lm 及 q4/q6 结果错误。
+                y_lm = sph_harm(m, l, theta, phi)
                 q_lm_bar = np.mean(y_lm)
                 q_m_sum += np.abs(q_lm_bar)**2
             q_l = np.sqrt((4.0 * np.pi / (2 * l + 1)) * q_m_sum)
             results[l].append(q_l)
 
     return results, np.array(cn_list)
+
+
+class _SteinhardtWorker(QThread):
+    """后台执行最耗时的局部 Steinhardt 序参量计算，避免阻塞界面线程。"""
+
+    # 自定义完成信号：传递 (q4, q6, cn, center_indices)。命名为 result 避免遮蔽 QThread.finished。
+    result = pyqtSignal(object, object, object, object)
+    error = pyqtSignal(str)
+
+    def __init__(self, coords, elements, cell, center_indices, ligand_filter, r_max, parent=None):
+        super().__init__(parent)
+        self._args = (coords, elements, cell, center_indices, ligand_filter, r_max)
+
+    def run(self):
+        try:
+            coords, elements, cell, center_indices, ligand_filter, r_max = self._args
+            q_dict, cn_arr = compute_local_steinhardt(
+                coords, elements, cell, center_indices,
+                ligand_filter=ligand_filter, r_max=r_max, l_list=(4, 6)
+            )
+            q4_arr = np.array(q_dict[4])
+            q6_arr = np.array(q_dict[6])
+            self.result.emit(q4_arr, q6_arr, cn_arr, center_indices)
+        except Exception as e:
+            self.error.emit(str(e))
+
 
 class Tab_Steinhardt(QWidget):
     """
@@ -78,7 +106,18 @@ class Tab_Steinhardt(QWidget):
         super().__init__(parent)
         self.cell, self.elements, self.coords, self.atom_labels = None, None, None, None
         self.results_data = []
+        self._worker = None
         self.init_ui()
+
+    def closeEvent(self, event):
+        """控件关闭时优雅终止仍在运行的后台 Steinhardt 计算线程。"""
+        w = getattr(self, '_worker', None)
+        if w is not None and w.isRunning():
+            w.requestInterruption()
+            w.wait(3000)
+            w.deleteLater()
+            self._worker = None
+        super().closeEvent(event)
 
     def init_ui(self):
         lay_tab = QHBoxLayout(self)
@@ -181,7 +220,7 @@ class Tab_Steinhardt(QWidget):
         c_choice = self.cb_center.currentText()
         l_choice = self.cb_ligand.currentText()
         r_max = self.spin_cutoff.value()
-        
+
         if c_choice == "All Atoms":
             center_indices = list(range(len(self.elements)))
         else:
@@ -189,12 +228,31 @@ class Tab_Steinhardt(QWidget):
 
         if not center_indices: return
 
-        q_dict, cn_arr = compute_local_steinhardt(
-            self.coords, self.elements, self.cell, center_indices, 
-            ligand_filter=l_choice, r_max=r_max, l_list=(4, 6)
+        # 记录本次选择供完成后回调使用
+        self._s_center = c_choice
+        self._s_ligand = l_choice
+
+        # 后台线程执行最耗时的 q4/q6 计算，避免阻塞界面
+        self.btn_calc.setEnabled(False)
+        self.btn_calc.setText("⏳ Computing Steinhardt ...")
+        self._worker = _SteinhardtWorker(
+            self.coords, self.elements, self.cell, center_indices,
+            ligand_filter=l_choice, r_max=r_max
         )
-        q4_arr = np.array(q_dict[4])
-        q6_arr = np.array(q_dict[6])
+        self._worker.setParent(self)
+        self._worker.result.connect(self._on_steinhardt_done)
+        self._worker.error.connect(lambda e: (
+            self.btn_calc.setEnabled(True),
+            self.btn_calc.setText("⚡ Evaluate Steinhardt Order Parameters"),
+            QMessageBox.critical(self, "Error", e)
+        ))
+        self._worker.start()
+
+    def _on_steinhardt_done(self, q4_arr, q6_arr, cn_arr, center_indices):
+        self.btn_calc.setEnabled(True)
+        self.btn_calc.setText("⚡ Evaluate Steinhardt Order Parameters")
+        c_choice = self._s_center
+        l_choice = self._s_ligand
 
         self.results_data = []
         phase_tags = []

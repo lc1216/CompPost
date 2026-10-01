@@ -286,7 +286,9 @@ class Tab2_Coord(QWidget):
             if len(self.last_bond_angles) > 1:
                 a_arr = np.array(self.last_bond_angles)
                 a_mean = np.mean(a_arr)
-                sigma_sq = np.sum((a_arr - ideal_target)**2) / (len(a_arr) - 1)
+                # Robinson 键角方差 σ² 应围绕实际键角均值计算，而非理想角 ideal_target：
+                # 否则统计量随 ideal 参考变化，不反映真实角度离散度。
+                sigma_sq = np.sum((a_arr - a_mean)**2) / (len(a_arr) - 1)
                 quad_elong = np.mean((b_arr / b_mean)**2)
 
             econ_val = np.mean(econ_total_list) if econ_total_list else 0.0

@@ -122,6 +122,26 @@ class CompPostApp(QMainWindow):
             instance = route["class"](container)
             lay.addWidget(instance)
             route["instance"] = instance
+        # 预构建下一个未初始化的模块，使后续切换即时响应（避免切换到下一个 tab 时卡顿）
+        self._prebuild_next(index)
+
+    def _prebuild_next(self, current_index):
+        """在当前 tab 已显示后，顺带构建下一个尚未初始化的模块实例。
+
+        原理：把下一次切换所需的构件（控件树 + 模块导入）提前到用户正在本次使用其他
+        tab 时完成，从而让“下一次切换”瞬时完成，减少可见卡顿。仅预构建最近一个未建模块，
+        不一次性构建全部，以保留懒加载带来的启动开销优势。
+        """
+        for offset in range(1, len(self.routes)):
+            ni = (current_index + offset) % len(self.routes)
+            r = self.routes[ni]
+            if r["instance"] is None:
+                container = self.pages[ni]
+                lay = QVBoxLayout(container)
+                lay.setContentsMargins(0, 0, 0, 0)
+                r["instance"] = r["class"](container)
+                lay.addWidget(r["instance"])
+                break
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)

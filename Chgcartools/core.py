@@ -90,7 +90,10 @@ class ChgcarParser:
             profile = raw_planar_avg
             cumulative = np.zeros_like(profile)
         else:
-            profile = raw_planar_avg / h_proj
+            # 沿晶轴法向的一维线电荷密度: λ(z) = ρ̄_xy(z) · A，其中 A = |a1 × a2| 为横截面积。
+            # 注意必须乘以横截面积 cross_area（单位 e/Å），而不能除以 h_proj：
+            # 否则累积积分 ∫λ dz 会等于平均体电荷密度(ρ̄)而非总电子数，量纲错误。
+            profile = raw_planar_avg * cross_area
             dz = h_proj / ngrid
             cumulative = np.cumsum(profile) * dz
 

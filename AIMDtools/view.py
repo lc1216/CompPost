@@ -31,7 +31,18 @@ class AIMDMainWidget(QWidget):
         self.superpose_element = ''
         self.superpose_indices = 'all'
         self.superpose_smoothing = 0.2
+        self.worker = None
         self.init_ui()
+
+    def closeEvent(self, event):
+        """窗口/控件关闭时优雅终止仍在运行的后台计算线程，避免悬挂线程崩溃。"""
+        w = getattr(self, 'worker', None)
+        if w is not None and w.isRunning():
+            w.requestInterruption()
+            w.wait(3000)
+            w.deleteLater()
+            self.worker = None
+        super().closeEvent(event)
 
     def init_ui(self):
         main_layout = QHBoxLayout(self)
@@ -305,6 +316,7 @@ class AIMDMainWidget(QWidget):
             'startFrame': self.spin_start.value(), 'endFrame': endFrame, 'comMode': self.cb_com.currentText()
         }
         self.btn_calc.setEnabled(False); self.worker = AIMDCalcWorker(params)
+        self.worker.setParent(self)  # 由本控件管理 worker，避免运行中关窗导致悬空线程对象
         self.worker.error.connect(lambda e: self._on_worker_error(e))
         self.worker.finished.connect(self._on_analysis_finished); self.worker.start()
 

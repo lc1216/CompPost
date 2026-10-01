@@ -193,23 +193,35 @@ class TrajExtractWidget(QWidget):
         if not fname: return
         with open(fname, 'r', encoding='utf-8') as f: lines = [l.strip('\n') for l in f.readlines() if l.strip()]
         headers, steps = TrajParser.parseXYZSteps(lines)
-        if steps:
-            self.data['M2_RawXYZ'], self.data['M2_XYZHeaders'], self.data['M2_XYZSteps'] = lines, headers, steps
-            self.badge_xyz.setText(f"✅ {os.path.basename(fname)} ({len(steps)} frames)")
-            self.badge_xyz.setStyleSheet("color: #34d399; font-weight: bold; font-size: 8.5pt;")
-            self.cb_xyz.clear(); self.cb_xyz.addItems([str(s) for s in steps])
-            self.slider_frame.setRange(0, len(steps) - 1); self.slider_frame.setEnabled(True)
+        if not steps:
+            self.badge_xyz.setText(f"⚠ Failed to parse: {os.path.basename(fname)}")
+            self.badge_xyz.setStyleSheet("color: #f59e0b; font-weight: bold; font-size: 8.5pt;")
+            QMessageBox.warning(self, "Parse Warning",
+                                "未能在所选文件中解析到任何 XYZ 轨迹帧。\n"
+                                "请确认文件为标准 XYZ 格式（每帧首行为原子数，次行为注释行）。")
+            return
+        self.data['M2_RawXYZ'], self.data['M2_XYZHeaders'], self.data['M2_XYZSteps'] = lines, headers, steps
+        self.badge_xyz.setText(f"✅ {os.path.basename(fname)} ({len(steps)} frames)")
+        self.badge_xyz.setStyleSheet("color: #34d399; font-weight: bold; font-size: 8.5pt;")
+        self.cb_xyz.clear(); self.cb_xyz.addItems([str(s) for s in steps])
+        self.slider_frame.setRange(0, len(steps) - 1); self.slider_frame.setEnabled(True)
 
     def load_cell(self):
         fname, _ = QFileDialog.getOpenFileName(self, "Select CELL", "", "Lattice Files (*.cell *.out);;All Files (*)")
         if not fname: return
         with open(fname, 'r', encoding='utf-8') as f: lines = [l.strip('\n') for l in f.readlines()]
         steps, data = TrajParser.parseOUTSteps(lines) if fname.endswith('.out') else TrajParser.parseCELLSteps(lines)
-        if steps:
-            self.data['M2_CELLSteps'], self.data['M2_CELLData'] = steps, data
-            self.badge_cell.setText(f"✅ {os.path.basename(fname)} ({len(steps)} frames)")
-            self.badge_cell.setStyleSheet("color: #34d399; font-weight: bold; font-size: 8.5pt;")
-            self.cb_cell.clear(); self.cb_cell.addItems([str(s) for s in steps])
+        if not steps:
+            self.badge_cell.setText(f"⚠ Failed to parse: {os.path.basename(fname)}")
+            self.badge_cell.setStyleSheet("color: #f59e0b; font-weight: bold; font-size: 8.5pt;")
+            QMessageBox.warning(self, "Parse Warning",
+                                "未能在所选文件中解析到任何晶格帧。\n"
+                                ".cell 文件每行需含至少 11 列：Step Axyz Bxyz Cxyz；.out 需含 CELL| Vector 行。")
+            return
+        self.data['M2_CELLSteps'], self.data['M2_CELLData'] = steps, data
+        self.badge_cell.setText(f"✅ {os.path.basename(fname)} ({len(steps)} frames)")
+        self.badge_cell.setStyleSheet("color: #34d399; font-weight: bold; font-size: 8.5pt;")
+        self.cb_cell.clear(); self.cb_cell.addItems([str(s) for s in steps])
 
     def _sync_slider_from_combo(self, idx):
         if idx >= 0 and self.slider_frame.isEnabled():

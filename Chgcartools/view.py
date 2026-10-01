@@ -30,7 +30,18 @@ class ChgcarMainWidget(QWidget):
         self.bader_net_charges = None
         
         self.diff_paths = {'ab': '', 'a': '', 'b': ''}
+        self.worker = None
         self.init_ui()
+
+    def closeEvent(self, event):
+        """控件关闭时优雅终止仍在运行的后台文件解析/差分计算线程。"""
+        w = getattr(self, 'worker', None)
+        if w is not None and w.isRunning():
+            w.requestInterruption()
+            w.wait(3000)
+            w.deleteLater()
+            self.worker = None
+        super().closeEvent(event)
 
     def init_ui(self):
         main_layout = QHBoxLayout(self)
@@ -317,6 +328,7 @@ class ChgcarMainWidget(QWidget):
         if not fname: return
         self.btn_load_single.setEnabled(False)
         self.worker = ChgcarLoadWorker("single", fname)
+        self.worker.setParent(self)  # 由本控件管理 worker，避免运行中关窗导致悬空线程对象
         self.worker.progress.connect(lambda msg: self.lbl_file.setText(msg))
         self.worker.error.connect(self._on_worker_error)
         self.worker.finished.connect(lambda res: self._on_worker_finished(res, os.path.basename(fname)))
@@ -334,6 +346,7 @@ class ChgcarMainWidget(QWidget):
             return
         self.btn_exec_diff.setEnabled(False)
         self.worker = ChgcarLoadWorker("diff", self.diff_paths)
+        self.worker.setParent(self)  # 由本控件管理 worker，避免运行中关窗导致悬空线程对象
         self.worker.progress.connect(lambda msg: self.lbl_file.setText(msg))
         self.worker.error.connect(self._on_worker_error)
         self.worker.finished.connect(lambda res: self._on_worker_finished(res, "Δρ (AB - A - B)"))
@@ -536,7 +549,12 @@ class ChgcarMainWidget(QWidget):
             X, Y, masked_slice, poly_2d, center_cart, (u_vec, v_vec), d_plane, n_unit = res
 
             valid_data = masked_slice[~np.isnan(masked_slice)]
-            if len(valid_data) == 0: return
+            if len(valid_data) == 0:
+                # 切平面内无有效数值点：绘制提示信息而非留空，避免误导。
+                ax.text(0.5, 0.5, "No valid data on this cut plane.\nAdjust position slider.", 
+                        ha='center', va='center', transform=ax.transAxes, color='#94a3b8', fontsize=12)
+                self.canvas_2d.draw()
+                return
 
             if self.chk_center_zero.isChecked():
                 max_abs = np.max(np.abs(valid_data)) if np.max(np.abs(valid_data)) > 0 else 1.0

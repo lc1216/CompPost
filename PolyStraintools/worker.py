@@ -64,10 +64,13 @@ class PolyStrainWorker(QThread):
                     unwrappedCartAll[0] = rawCartAll[0].copy()
                 else:
                     deltaF = currFrac - prevRawFrac
+                    # 周期边界展开：位移取最小像 (unwrapped)，并累加到上一帧的展开坐标上。
+                    # 注意必须基于累积的 unwrappedFrac（而非上一帧的原始坐标 prevRawFrac），
+                    # 否则粒子跨过边界后展开历史会丢失，导致位移/体积分析错误。
                     deltaF -= np.round(deltaF)
-                    unwrappedFrac = prevRawFrac + deltaF
+                    unwrappedFrac = unwrappedFrac + deltaF
                     unwrappedCartAll[f] = unwrappedFrac @ L
-                    
+
                 prevRawFrac = currFrac.copy()
 
             self.progress.emit("📦 Solving instantaneous convex hulls and strain tensors...")

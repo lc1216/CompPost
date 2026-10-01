@@ -208,10 +208,13 @@ class BVELMainWidget(QWidget):
             if any(line.strip().lower().startswith(k.lower()) for k in remove_keys):
                 continue
             if line.strip().lower().startswith('atom '):
-                m = re.match(r'^(.*?Atom\s+\S+\s+)([A-Za-z]+)(\S*)(.*)$', line, re.IGNORECASE)
-                if m and m.group(2) in self.valences:
-                    v_str = self.valences[m.group(2)]
-                    line = f"{m.group(1)}{m.group(2)}{v_str}{m.group(4)}"
+                # 逐 token 重写元素/价态：解析 "Atom <idx> <Species> x y z"，\n                # 仅替换物种 token 为 "Element+价态"，保留其余坐标与格式，\n                # 避免用正则拼接时在元素与电荷以空格分隔的情况下产生多余的 "+"。\n                toks = line.split()
+                if len(toks) >= 3:
+                    m_elem = re.match(r'^([A-Za-z]+)', toks[2])
+                    elem = m_elem.group(1) if m_elem else toks[2]
+                    if elem in self.valences:
+                        toks[2] = f"{elem}{self.valences[elem]}"
+                        line = " ".join(toks)
             mod_lines.append(line)
 
         target_ion = self.cb_target.currentText()

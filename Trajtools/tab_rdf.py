@@ -89,6 +89,7 @@ class Tab1_RDF(QWidget):
         self.fig1 = Figure(figsize=(5, 3.5), dpi=100)
         self.canvas1 = FigureCanvas(self.fig1)
         self.ax1 = self.fig1.add_subplot(111)
+        self._ax2 = None  # 跟踪积分曲线 N(r) 使用的 twin 轴，供重算前清理
         self._style_ax(self.ax1, "Radial Distribution Function g(r)", "Distance r (Å)", "g(r)")
         lay_right.addWidget(self.canvas1, 1)
 
@@ -193,15 +194,23 @@ class Tab1_RDF(QWidget):
             for c in range(4): self.table1.item(r_i, c).setTextAlignment(Qt.AlignmentFlag.AlignCenter)
 
         # 绘制图表
+        # 清理上一次残留的 N(r) 积分 twin 轴，避免重复运行时轴与红色曲线不断叠加
+        if self._ax2 is not None:
+            try:
+                self.fig1.delaxes(self._ax2)
+            except Exception:
+                pass
+            self._ax2 = None
+
         self.ax1.clear()
         self.ax1.plot(self.r_grid, self.gr, color='#0284c7', lw=2.0, label=r'Radial Dist. $g(r)$')
         self.ax1.fill_between(self.r_grid, 0, self.gr, color='#0284c7', alpha=0.2)
         
         if self.chk_integral.isChecked():
-            ax2 = self.ax1.twinx()
-            ax2.plot(self.r_grid, self.nr, color='#e11d48', lw=1.6, ls='--', label=r'Coordination $N(r)$')
-            ax2.set_ylabel(r"Cumulative $N(r)$", color='#e11d48')
-            ax2.tick_params(axis='y', labelcolor='#e11d48')
+            self._ax2 = self.ax1.twinx()
+            self._ax2.plot(self.r_grid, self.nr, color='#e11d48', lw=1.6, ls='--', label=r'Coordination $N(r)$')
+            self._ax2.set_ylabel(r"Cumulative $N(r)$", color='#e11d48')
+            self._ax2.tick_params(axis='y', labelcolor='#e11d48')
 
         self.ax1.set_title(f"Pair Distribution: [{center_text}] ↔ [{ligand_group}]")
         self.ax1.set_xlabel("Distance r (Å)")

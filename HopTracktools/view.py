@@ -25,7 +25,18 @@ class HopTrackMainWidget(QWidget):
         self.cell_steps = []
         self.plot_data = {}
 
+        self.worker = None
         self.init_ui()
+
+    def closeEvent(self, event):
+        """控件/窗口关闭时优雅终止仍在运行的后台 Voronoi 线程，防止悬挂线程崩溃。"""
+        w = getattr(self, 'worker', None)
+        if w is not None and w.isRunning():
+            w.requestInterruption()
+            w.wait(3000)
+            w.deleteLater()
+            self.worker = None
+        super().closeEvent(event)
 
     def init_ui(self):
         main_layout = QHBoxLayout(self)
@@ -185,8 +196,9 @@ class HopTrackMainWidget(QWidget):
 
         self.btn_run.setEnabled(False)
         self.worker = DynamicHopVoronoiWorker(params)
+        self.worker.setParent(self)  # 让 worker 随本控件一起管理，避免悬空线程对象
         self.worker.error.connect(lambda e: self._on_worker_error(e))
-        self.worker.finished.connect(self._on_analysis_finished)
+        self.worker.result.connect(self._on_analysis_finished)
         self.worker.start()
 
     def _on_worker_error(self, err):

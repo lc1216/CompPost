@@ -9,7 +9,9 @@ except ImportError:
     HAS_SCIPY_VORONOI = False
 
 class DynamicHopVoronoiWorker(QThread):
-    finished = pyqtSignal(dict)
+    # 自定义完成信号命名为 result，避免遮蔽 QThread 内置的 finished 信号，
+    # 否则该线程对象在窗口关闭时无法正确触发 Qt 内部清理。
+    result = pyqtSignal(dict)
     error = pyqtSignal(str)
     progress = pyqtSignal(str)
 
@@ -149,6 +151,6 @@ class DynamicHopVoronoiWorker(QThread):
                 'N_tgt': N_tgt
             }
             self.progress.emit("✅ Dynamic hopping & Voronoi analysis completed!")
-            self.finished.emit(result)
+            self.result.emit(result)
         except Exception as e:
             self.error.emit(f"Analysis failed: {str(e)}")
