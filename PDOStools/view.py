@@ -308,14 +308,26 @@ class PDOSMainWidget(QWidget):
             self.edit_min_e.setValue(float(np.floor(e_common.min())))
             self.edit_max_e.setValue(float(np.ceil(e_common.max())))
             
-            self.drop_element.clear()
             names = self.plot_data['Names']
-            self.drop_element.addItems(names + ['Total System (Sum)', 'All Elements + Total'])
-            self.drop_element.setCurrentText('All Elements + Total')
-            
+
+            # 重建下拉框期间屏蔽信号：clear()/addItems() 会产生空的中间态并发出
+            # currentIndexChanged，若不屏蔽会重入 render_pdos_plot 并在元素名为空时崩溃。
+            self.drop_element.blockSignals(True)
+            try:
+                self.drop_element.clear()
+                self.drop_element.addItems(names + ['Total System (Sum)', 'All Elements + Total'])
+                self.drop_element.setCurrentText('All Elements + Total')
+            finally:
+                self.drop_element.blockSignals(False)
+
             # 填充 TM 与配体下拉框
-            self.cb_tm.clear(); self.cb_tm.addItems(["- None -"] + names)
-            self.cb_ligand.clear(); self.cb_ligand.addItems(["- None -"] + names)
+            for _combo in (self.cb_tm, self.cb_ligand):
+                _combo.blockSignals(True)
+                try:
+                    _combo.clear()
+                    _combo.addItems(["- None -"] + names)
+                finally:
+                    _combo.blockSignals(False)
             for el in names:
                 if el in ['Fe', 'Co', 'Ni', 'Mn', 'V', 'Ti', 'Cr']:
                     self.cb_tm.setCurrentText(el)
@@ -354,24 +366,33 @@ class PDOSMainWidget(QWidget):
 
     def rebuild_main_l_dropdown(self, current_element):
         if self.plot_data is None: return
-        self.drop_main_l.clear()
         available_l = ['tot', 's']
         for k in ORBITAL_GROUPS.keys():
             if any(sub in self.plot_data['SubOrbitals'] for sub in ORBITAL_GROUPS[k]):
                 available_l.append(k)
-        self.drop_main_l.addItems(available_l + ['s+p+d+f (All)'])
-        self.drop_main_l.setCurrentText('tot')
+        # 屏蔽信号，避免 clear()/addItems() 的中间态重入渲染路径
+        self.drop_main_l.blockSignals(True)
+        try:
+            self.drop_main_l.clear()
+            self.drop_main_l.addItems(available_l + ['s+p+d+f (All)'])
+            self.drop_main_l.setCurrentText('tot')
+        finally:
+            self.drop_main_l.blockSignals(False)
         self.rebuild_sub_m_dropdown(self.drop_main_l.currentText())
 
     def rebuild_sub_m_dropdown(self, current_l):
         if self.plot_data is None: return
-        self.drop_sub_m.clear()
-        if current_l in ['tot', 's', 's+p+d+f (All)']:
-            self.drop_sub_m.addItem("N/A"); self.drop_sub_m.setEnabled(False)
-        else:
-            subs = [sub for sub in ORBITAL_GROUPS[current_l] if sub in self.plot_data['SubOrbitals']]
-            self.drop_sub_m.addItems(subs + ['All Projections'])
-            self.drop_sub_m.setCurrentText('All Projections'); self.drop_sub_m.setEnabled(True)
+        self.drop_sub_m.blockSignals(True)
+        try:
+            self.drop_sub_m.clear()
+            if current_l in ['tot', 's', 's+p+d+f (All)']:
+                self.drop_sub_m.addItem("N/A"); self.drop_sub_m.setEnabled(False)
+            else:
+                subs = [sub for sub in ORBITAL_GROUPS[current_l] if sub in self.plot_data['SubOrbitals']]
+                self.drop_sub_m.addItems(subs + ['All Projections'])
+                self.drop_sub_m.setCurrentText('All Projections'); self.drop_sub_m.setEnabled(True)
+        finally:
+            self.drop_sub_m.blockSignals(False)
 
     def single_element_changed(self):
         if self.plot_data is None: return
@@ -532,6 +553,10 @@ class PDOSMainWidget(QWidget):
         e_common = self.plot_data['E_common'] - e_shift
 
         sel_el = self.drop_element.currentText()
+        # 防御：程序化重建下拉框时可能处于空的中间态（clear() 后 addItems() 前），
+        # 此时 currentText() 为 ''，直接返回而不是让 Names.index() 抛 ValueError。
+        if sel_el not in self.plot_data['Names'] and sel_el not in ('Total System (Sum)', 'All Elements + Total'):
+            return
         sel_l = self.drop_main_l.currentText()
         sel_m = self.drop_sub_m.currentText()
         spin_mode = self.drop_spin_channel.currentText()
