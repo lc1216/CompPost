@@ -1,6 +1,7 @@
 import numpy as np
 from collections import defaultdict
-from PyQt6.QtCore import QThread, pyqtSignal
+
+from comppost_core.worker import ComputeWorker
 
 try:
     from scipy.spatial import Voronoi
@@ -8,12 +9,7 @@ try:
 except ImportError:
     HAS_SCIPY_VORONOI = False
 
-class DynamicHopVoronoiWorker(QThread):
-    # 自定义完成信号命名为 result，避免遮蔽 QThread 内置的 finished 信号，
-    # 否则该线程对象在窗口关闭时无法正确触发 Qt 内部清理。
-    result = pyqtSignal(dict)
-    error = pyqtSignal(str)
-    progress = pyqtSignal(str)
+class DynamicHopVoronoiWorker(ComputeWorker):
 
     def __init__(self, p):
         super().__init__()

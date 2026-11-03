@@ -1,5 +1,6 @@
 import numpy as np
-from PyQt6.QtCore import QThread, pyqtSignal
+
+from comppost_core.worker import ComputeWorker
 
 try:
     from scipy.spatial import ConvexHull
@@ -7,10 +8,56 @@ try:
 except ImportError:
     HAS_HULL = False
 
-class PolyStrainWorker(QThread):
-    finished = pyqtSignal(dict)
-    error = pyqtSignal(str)
-    progress = pyqtSignal(str)
+def unwrap_trajectory_cartesian(raw_cart_all, cell_data, idx_cell):
+    """把周期性轨迹还原为连续（展开）的笛卡尔坐标。
+
+    逐帧取相邻两帧位移的**最小像**，并累加到上一帧的**展开**坐标上，从而在
+    粒子跨越周期边界时保持轨迹连续。
+
+    关键点：累加基准必须是上一帧的展开坐标 ``unwrapped_frac``，而不是上一帧的
+    原始（已回卷）坐标 ``prev_raw_frac``。若用后者，粒子跨过边界后展开历史会被
+    丢弃，位移与体积分析随之失真。
+
+    Parameters
+    ----------
+    raw_cart_all : (n_frames, n_atoms, 3) array
+        逐帧原始笛卡尔坐标（可含越界值）。
+    cell_data : sequence of (3, 3) array
+        所有出现过的晶格矩阵。
+    idx_cell : sequence of int
+        每帧对应的 ``cell_data`` 下标。
+
+    Returns
+    -------
+    (n_frames, n_atoms, 3) ndarray
+        展开后的连续笛卡尔坐标。
+    """
+    raw_cart_all = np.asarray(raw_cart_all, dtype=float)
+    n_frames = raw_cart_all.shape[0]
+    unwrapped_cart = np.zeros_like(raw_cart_all)
+    prev_raw_frac = None
+    unwrapped_frac = None
+
+    for f in range(n_frames):
+        L = np.asarray(cell_data[idx_cell[f]], dtype=float)
+        inv_l = np.linalg.inv(L)
+        curr_frac = raw_cart_all[f] @ inv_l
+
+        if f == 0:
+            unwrapped_frac = curr_frac.copy()
+            unwrapped_cart[0] = raw_cart_all[0].copy()
+        else:
+            delta_f = curr_frac - prev_raw_frac
+            delta_f -= np.round(delta_f)
+            unwrapped_frac = unwrapped_frac + delta_f
+            unwrapped_cart[f] = unwrapped_frac @ L
+
+        prev_raw_frac = curr_frac.copy()
+
+    return unwrapped_cart
+
+
+class PolyStrainWorker(ComputeWorker):
 
     def __init__(self, p):
         super().__init__()
@@ -50,28 +97,10 @@ class PolyStrainWorker(QThread):
                     if len(pts) >= 4:
                         rawCartAll[f, i, :] = [float(pts[1]), float(pts[2]), float(pts[3])]
 
-            # 周期性边界还原展开
-            unwrappedCartAll = np.zeros_like(rawCartAll)
-            prevRawFrac = np.zeros((N_total, 3))
-
-            for f in range(numFrames):
-                L = self.p['cell_data'][self.p['idxCELL'][f]]
-                invL = np.linalg.inv(L)
-                currFrac = rawCartAll[f] @ invL
-
-                if f == 0:
-                    unwrappedFrac = currFrac.copy()
-                    unwrappedCartAll[0] = rawCartAll[0].copy()
-                else:
-                    deltaF = currFrac - prevRawFrac
-                    # 周期边界展开：位移取最小像 (unwrapped)，并累加到上一帧的展开坐标上。
-                    # 注意必须基于累积的 unwrappedFrac（而非上一帧的原始坐标 prevRawFrac），
-                    # 否则粒子跨过边界后展开历史会丢失，导致位移/体积分析错误。
-                    deltaF -= np.round(deltaF)
-                    unwrappedFrac = unwrappedFrac + deltaF
-                    unwrappedCartAll[f] = unwrappedFrac @ L
-
-                prevRawFrac = currFrac.copy()
+            # 周期性边界还原展开（逻辑见模块级 unwrap_trajectory_cartesian，便于单元测试）
+            unwrappedCartAll = unwrap_trajectory_cartesian(
+                rawCartAll, self.p['cell_data'], self.p['idxCELL']
+            )
 
             self.progress.emit("📦 Solving instantaneous convex hulls and strain tensors...")
             time_ps = np.arange(numFrames) * dt_ps
@@ -188,6 +217,6 @@ class PolyStrainWorker(QThread):
                 'targetIndices': targetIndices
             }
             self.progress.emit("✅ Dynamic polyhedral analysis complete!")
-            self.finished.emit(result)
+            self.result.emit(result)
         except Exception as e:
             self.error.emit(f"Calculation failed: {str(e)}")

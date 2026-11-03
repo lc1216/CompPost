@@ -11,6 +11,7 @@ matplotlib.use('qtagg')
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.backends.backend_qtagg import NavigationToolbar2QT as NavigationToolbar
 from matplotlib.figure import Figure
+from Trajtools.compute_worker import FunctionWorker
 
 try:
     from scipy.spatial import Voronoi, ConvexHull
@@ -38,7 +39,18 @@ class Tab5_Voronoi(QWidget):
         self.cell, self.elements, self.coords, self.atom_labels = None, None, None, None
         self.voronoi_results = []
         self.connectivity_pairs = []
+        self._worker = None
         self.init_ui()
+
+    def closeEvent(self, event):
+        """关闭时终止仍在运行的 Voronoi 计算线程。"""
+        w = getattr(self, '_worker', None)
+        if w is not None and w.isRunning():
+            w.requestInterruption()
+            w.wait(3000)
+            w.deleteLater()
+            self._worker = None
+        super().closeEvent(event)
 
     def init_ui(self):
         lay_tab = QHBoxLayout(self)
@@ -144,7 +156,7 @@ class Tab5_Voronoi(QWidget):
         c_elem = self.cb_center.currentText()
         l_filter = self.cb_ligand.currentText()
         a_min = self.spin_amin.value()
-        
+
         if c_elem == "All Atoms":
             center_indices = list(range(len(self.elements)))
         else:
@@ -152,87 +164,125 @@ class Tab5_Voronoi(QWidget):
 
         if not center_indices: return
 
-        # 构建 3x3x3 周期边界扩展超胞点集，确保中心胞原子 Voronoi 胞完全闭合
-        N_orig = len(self.coords)
+        # 快照参数后交给后台线程：工作线程不得读取任何 Qt 控件
+        coords, elements, cell = self.coords, self.elements, self.cell
+        atom_labels = self.atom_labels
+
+        self.btn_calc.setEnabled(False)
+        self.btn_calc.setText("⏳ Solving Voronoi ...")
+        self._worker = FunctionWorker(
+            lambda: self._compute_voronoi(coords, elements, cell, atom_labels,
+                                          center_indices, l_filter, a_min),
+            parent=self,
+        )
+        self._worker.result.connect(self._on_voronoi_computed)
+        self._worker.error.connect(self._on_voronoi_error)
+        self._worker.start()
+
+    @staticmethod
+    def _compute_voronoi(coords, elements, cell, atom_labels, center_indices, l_filter, a_min):
+        """纯计算：构建 3x3x3 超胞，求解中心胞原子的 Voronoi 拓扑与连通网络。
+
+        不访问任何 Qt 控件。
+        """
+        N_orig = len(coords)
         super_pts = []
         orig_indices = []
-        
+
         for ix in [-1, 0, 1]:
             for iy in [-1, 0, 1]:
                 for iz in [-1, 0, 1]:
-                    shift = ix * self.cell[0] + iy * self.cell[1] + iz * self.cell[2]
-                    for idx, c in enumerate(self.coords):
+                    shift = ix * cell[0] + iy * cell[1] + iz * cell[2]
+                    for idx, c in enumerate(coords):
                         super_pts.append(c + shift)
                         orig_indices.append(idx)
 
         super_pts = np.array(super_pts)
         orig_indices = np.array(orig_indices)
-        
-        # 执行三维 Voronoi 空间剖分
+
         vor = Voronoi(super_pts)
-        
-        self.voronoi_results = []
-        self.connectivity_pairs = []
+
+        voronoi_results = []
+        connectivity_pairs = []
         index_histogram = defaultdict(int)
         vols_list = []
-        
+
         # 中心胞原子的全局索引区间在原点偏移段 (ix=0, iy=0, iz=0)
         center_block_offset = 13 * N_orig  # 3x3x3 中间第 14 个块为原点晶胞
 
         for c_local_idx in center_indices:
             c_global_idx = center_block_offset + c_local_idx
-            c_label = self.atom_labels[c_local_idx]
-            
+            c_label = atom_labels[c_local_idx]
+
             region_idx = vor.point_region[c_global_idx]
             vert_indices = vor.regions[region_idx]
-            
+
             if -1 in vert_indices or len(vert_indices) < 4:
                 continue
-                
+
             cell_verts = vor.vertices[vert_indices]
-            
-            # 计算 Voronoi 胞体积
+
             try:
-                hull = ConvexHull(cell_verts)
-                vor_vol = hull.volume
+                vor_vol = ConvexHull(cell_verts).volume
             except Exception:
                 vor_vol = 0.0
-                
-            # 统计各面边数分布 <n3, n4, n5, n6, ...>
+
             n_poly = defaultdict(int)
             valid_facets = 0
             tot_surface_area = 0.0
-            
-            # 遍历与该点相连的脊（Ridges / Facets）
+
             for ridge_pts, ridge_verts in zip(vor.ridge_points, vor.ridge_vertices):
                 if c_global_idx in ridge_pts and -1 not in ridge_verts:
-                    # 确定邻近原子
                     other_pt = ridge_pts[0] if ridge_pts[1] == c_global_idx else ridge_pts[1]
                     other_orig_idx = orig_indices[other_pt]
-                    other_elem = self.elements[other_orig_idx]
-                    
+                    other_elem = elements[other_orig_idx]
+
                     if l_filter != "All Elements" and other_elem != l_filter:
                         continue
-                        
+
                     poly_pts = vor.vertices[ridge_verts]
                     facet_area = calculate_polygon_area_3d(poly_pts)
-                    
+
                     if facet_area >= a_min:
                         valid_facets += 1
                         tot_surface_area += facet_area
-                        edges_count = len(ridge_verts)
-                        n_poly[edges_count] += 1
-                        
-                        # 记录共面（Face-sharing）连通关系
+                        n_poly[len(ridge_verts)] += 1
+
                         inter_dist = np.linalg.norm(super_pts[c_global_idx] - super_pts[other_pt])
-                        self.connectivity_pairs.append((
-                            c_label, self.atom_labels[other_orig_idx], "Face-Sharing (FS)", facet_area, inter_dist
+                        connectivity_pairs.append((
+                            c_label, atom_labels[other_orig_idx], "Face-Sharing (FS)",
+                            facet_area, inter_dist,
                         ))
 
             index_str = f"<{n_poly[3]},{n_poly[4]},{n_poly[5]},{n_poly[6]}>"
-            self.voronoi_results.append((c_label, index_str, vor_vol, valid_facets, tot_surface_area))
+            voronoi_results.append((c_label, index_str, vor_vol, valid_facets, tot_surface_area))
             index_histogram[index_str] += 1
             if vor_vol > 0: vols_list.append(vor_vol)
+
+        return {
+            "voronoi_results": voronoi_results,
+            "connectivity_pairs": connectivity_pairs,
+            "index_histogram": dict(index_histogram),
+            "vols_list": vols_list,
+        }
+
+    def _reset_voronoi_button(self):
+        self.btn_calc.setEnabled(True)
+        self.btn_calc.setText("⚡ Solve Voronoi Topology & Network")
+
+    def _on_voronoi_error(self, msg):
+        self._reset_voronoi_button()
+        QMessageBox.critical(self, "Voronoi Error", msg)
+
+    def _on_voronoi_computed(self, payload):
+        self._reset_voronoi_button()
+        if not payload:
+            return
+
+        self.voronoi_results = payload["voronoi_results"]
+        self.connectivity_pairs = payload["connectivity_pairs"]
+        index_histogram = payload["index_histogram"]
+        vols_list = payload["vols_list"]
 
         # 刷新表格
         self.table_indices.setRowCount(len(self.voronoi_results))
@@ -257,7 +307,7 @@ class Tab5_Voronoi(QWidget):
         dom_idx = max(index_histogram.items(), key=lambda x: x[1])[0] if index_histogram else "N/A"
         mean_v = np.mean(vols_list) if vols_list else 0.0
         mean_facets = np.mean([x[3] for x in self.voronoi_results]) if self.voronoi_results else 0.0
-        
+
         self.lbl_metrics.setText(
             f"Dominant Index   : {dom_idx}\n"
             f"Mean Voronoi Vol : {mean_v:.3f} Å³\n"
@@ -281,6 +331,8 @@ class Tab5_Voronoi(QWidget):
             ax1.set_title("Voronoi Index Distribution <n3,n4,n5,n6>")
             ax1.set_xlabel("Topological Index")
             ax1.set_ylabel("Population Count")
+            # 先固定刻度位置再设标签，否则 set_xticklabels 会警告 "not a fixed number of ticks"
+            ax1.set_xticks(range(len(labels_bar)))
             ax1.set_xticklabels(labels_bar, rotation=45, ha='right', fontsize=8)
             ax1.grid(True, linestyle='--', alpha=0.5)
 

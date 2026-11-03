@@ -12,6 +12,7 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.backends.backend_qtagg import NavigationToolbar2QT as NavigationToolbar
 from matplotlib.figure import Figure
 from matplotlib.ticker import ScalarFormatter
+from Trajtools.compute_worker import FunctionWorker
 
 COMMON_ANIONS = {'O', 'S', 'Se', 'F', 'Cl', 'Br', 'I', 'N'}
 
@@ -23,7 +24,18 @@ class Tab_Connectivity(QWidget):
         super().__init__(parent)
         self.cell, self.elements, self.coords, self.atom_labels = None, None, None, None
         self.connectivity_records = []
+        self._worker = None
         self.init_ui()
+
+    def closeEvent(self, event):
+        """关闭时终止仍在运行的 Connectivity 计算线程。"""
+        w = getattr(self, '_worker', None)
+        if w is not None and w.isRunning():
+            w.requestInterruption()
+            w.wait(3000)
+            w.deleteLater()
+            self._worker = None
+        super().closeEvent(event)
 
     def init_ui(self):
         lay_tab = QHBoxLayout(self)
@@ -139,29 +151,45 @@ class Tab_Connectivity(QWidget):
         anion_filter = self.cb_anion.currentText()
         r_cut = self.spin_cutoff.value()
 
-        inv_cell = np.linalg.inv(self.cell)
-        indices_1 = np.where(self.elements == el1)[0]
-        indices_2 = np.where(self.elements == el2)[0]
+        # 快照参数后交给后台线程：工作线程不得读取任何 Qt 控件
+        coords, elements, cell = self.coords, self.elements, self.cell
+        atom_labels = self.atom_labels
+
+        self.btn_calc.setEnabled(False)
+        self.btn_calc.setText("⏳ Extracting Connectivity ...")
+        self._worker = FunctionWorker(
+            lambda: self._compute_connectivity(coords, elements, cell, atom_labels,
+                                               el1, el2, anion_filter, r_cut),
+            parent=self,
+        )
+        self._worker.result.connect(self._on_connectivity_computed)
+        self._worker.error.connect(self._on_connectivity_error)
+        self._worker.start()
+
+    @staticmethod
+    def _compute_connectivity(coords, elements, cell, atom_labels, el1, el2, anion_filter, r_cut):
+        """纯计算：按共享阴离子数判定顶点/棱/面连接，并统计 d(M-M)。不访问 Qt 控件。"""
+        inv_cell = np.linalg.inv(cell)
+        indices_1 = np.where(elements == el1)[0]
+        indices_2 = np.where(elements == el2)[0]
 
         cage_dict = {}
         target_centers = sorted(list(set(np.concatenate([indices_1, indices_2]))))
 
         for c_idx in target_centers:
-            c_pos = self.coords[c_idx]
-            c_frac = c_pos @ inv_cell
+            c_frac = coords[c_idx] @ inv_cell
             coordinating_anions = []
-
-            for a_idx, a_el in enumerate(self.elements):
+            for a_idx, a_el in enumerate(elements):
                 if a_idx == c_idx: continue
                 if a_el != anion_filter: continue
-                delta_f = (self.coords[a_idx] @ inv_cell) - c_frac
+                delta_f = (coords[a_idx] @ inv_cell) - c_frac
                 delta_f -= np.round(delta_f)
-                dist = np.linalg.norm(delta_f @ self.cell)
+                dist = np.linalg.norm(delta_f @ cell)
                 if dist <= r_cut:
                     coordinating_anions.append(a_idx)
             cage_dict[c_idx] = set(coordinating_anions)
 
-        self.connectivity_records = []
+        connectivity_records = []
         counts_type = {"Corner-Sharing (CS)": 0, "Edge-Sharing (ES)": 0, "Face-Sharing (FS)": 0}
         distances_by_type = defaultdict(list)
 
@@ -182,16 +210,43 @@ class Tab_Connectivity(QWidget):
                     conn_type = "Face-Sharing (FS)"
 
                 counts_type[conn_type] += 1
-                
-                delta_f = (self.coords[idx2] @ inv_cell) - (self.coords[idx1] @ inv_cell)
+
+                delta_f = (coords[idx2] @ inv_cell) - (coords[idx1] @ inv_cell)
                 delta_f -= np.round(delta_f)
-                d_cc = np.linalg.norm(delta_f @ self.cell)
+                d_cc = np.linalg.norm(delta_f @ cell)
                 distances_by_type[conn_type].append(d_cc)
 
-                anion_str = ", ".join([self.atom_labels[a] for a in sorted(list(shared_anions))])
-                self.connectivity_records.append((
-                    self.atom_labels[idx1], self.atom_labels[idx2], conn_type, n_shared, anion_str, d_cc
+                anion_str = ", ".join([atom_labels[a] for a in sorted(list(shared_anions))])
+                connectivity_records.append((
+                    atom_labels[idx1], atom_labels[idx2], conn_type, n_shared, anion_str, d_cc
                 ))
+
+        return {
+            "connectivity_records": connectivity_records,
+            "counts_type": counts_type,
+            "distances_by_type": {k: list(v) for k, v in distances_by_type.items()},
+        }
+
+    def _reset_connectivity_button(self):
+        self.btn_calc.setEnabled(True)
+        self.btn_calc.setText("⚡ Extract Framework Connectivity Network")
+
+    def _on_connectivity_error(self, msg):
+        self._reset_connectivity_button()
+        QMessageBox.critical(self, "Connectivity Error", msg)
+
+    def _on_connectivity_computed(self, payload):
+        self._reset_connectivity_button()
+        if not payload:
+            return
+
+        self.connectivity_records = payload["connectivity_records"]
+        counts_type = payload["counts_type"]
+        distances_by_type = defaultdict(list, payload["distances_by_type"])
+
+        el1 = self.cb_center1.currentText()
+        el2_choice = self.cb_center2.currentText()
+        el2 = el1 if el2_choice == "Same as Center 1" else el2_choice
 
         self.table.setRowCount(len(self.connectivity_records))
         for r, (c1, c2, ctype, n_s, astr, d) in enumerate(self.connectivity_records):
@@ -235,13 +290,12 @@ class Tab_Connectivity(QWidget):
                 ax2.boxplot(box_data, labels=box_labels, patch_artist=True,
                             boxprops=dict(facecolor='#818cf8', alpha=0.7),
                             medianprops=dict(color='#dc2626', lw=1.8))
-            
+
             # 彻底关闭 Y 轴科学计数法偏移量
             y_formatter = ScalarFormatter(useOffset=False)
             ax2.yaxis.set_major_formatter(y_formatter)
 
-            # 🌟 采用 Unicode 纯净标签
-            ax2.set_title("Intercation Distance d(M-M) by Mode", fontsize=10.5, fontweight='bold')
+            ax2.set_title("Interaction Distance d(M-M) by Mode", fontsize=10.5, fontweight='bold')
             ax2.set_ylabel("Distance d(M-M) (Å)", fontsize=9.5)
             ax2.grid(True, linestyle='--', alpha=0.5)
 

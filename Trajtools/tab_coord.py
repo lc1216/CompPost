@@ -17,6 +17,9 @@ try:
 except ImportError:
     HAS_KDE = False
 
+from Trajtools.compute_worker import FunctionWorker
+
+
 class Tab2_Coord(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -26,7 +29,18 @@ class Tab2_Coord(QWidget):
         self.bond_lengths_data = []
         self.bond_angles_data = []
         self.site_correlations = []  # 存储 (center_lbl, length, angle)
+        self._worker = None
         self.init_ui()
+
+    def closeEvent(self, event):
+        """关闭时终止仍在运行的配位分析线程。"""
+        w = getattr(self, '_worker', None)
+        if w is not None and w.isRunning():
+            w.requestInterruption()
+            w.wait(3000)
+            w.deleteLater()
+            self._worker = None
+        super().closeEvent(event)
 
     def init_ui(self):
         lay_tab = QHBoxLayout(self)
@@ -190,7 +204,7 @@ class Tab2_Coord(QWidget):
         ligand_filter = self.cb_coord_ligand.currentText()
         r_min = self.spin_min_cutoff.value()
         r_max = self.spin_coord_cutoff.value()
-        
+
         center_indices = []
         if mode == 0:
             tgt = self.cb_coord_spec.currentText()
@@ -212,17 +226,9 @@ class Tab2_Coord(QWidget):
                     except: pass
                 elif item.isdigit():
                     center_indices.append(int(item) - 1)
-        
+
         center_indices = sorted(list(set([i for i in center_indices if 0 <= i < len(self.elements)])))
         if not center_indices: return
-
-        inv_cell = np.linalg.inv(self.cell)
-        self.bond_lengths_data = []
-        self.bond_angles_data = []
-        self.last_bond_lengths = []
-        self.last_bond_angles = []
-        self.site_correlations = []
-        econ_total_list = []
 
         ref_mode = self.cb_ideal_angle.currentText()
         ideal_target = 90.0
@@ -230,37 +236,62 @@ class Tab2_Coord(QWidget):
         elif "120.0" in ref_mode: ideal_target = 120.0
         elif "180.0" in ref_mode: ideal_target = 180.0
 
+        # 快照参数后交给后台线程：工作线程不得读取任何 Qt 控件
+        coords, elements, cell = self.coords, self.elements, self.cell
+        atom_labels = self.atom_labels
+
+        self.btn_calc_coord.setEnabled(False)
+        self.btn_calc_coord.setText("⏳ Running Coordination Analysis ...")
+        self._worker = FunctionWorker(
+            lambda: self._compute_coordination(coords, elements, cell, atom_labels,
+                                               center_indices, ligand_filter,
+                                               r_min, r_max, ideal_target),
+            parent=self,
+        )
+        self._worker.result.connect(self._on_coordination_computed)
+        self._worker.error.connect(self._on_coordination_error)
+        self._worker.start()
+
+    @staticmethod
+    def _compute_coordination(coords, elements, cell, atom_labels, center_indices,
+                              ligand_filter, r_min, r_max, ideal_target):
+        """纯计算：键长、键角、Hoppe ECoN 与 Robinson/Baur 畸变。不访问 Qt 控件。"""
+        inv_cell = np.linalg.inv(cell)
+        bond_lengths_data, bond_angles_data = [], []
+        last_bond_lengths, last_bond_angles = [], []
+        site_correlations = []
+        econ_total_list = []
+
         for c_idx in center_indices:
-            c_label = self.atom_labels[c_idx]
-            c_pos = self.coords[c_idx]
-            c_frac = c_pos @ inv_cell
+            c_label = atom_labels[c_idx]
+            c_frac = coords[c_idx] @ inv_cell
             coordinating_ligands = []
             site_bonds = []
-            
-            for j in range(len(self.elements)):
+
+            for j in range(len(elements)):
                 if j == c_idx: continue
-                if ligand_filter != "All Elements" and self.elements[j] != ligand_filter: continue
-                delta_f = (self.coords[j] @ inv_cell) - c_frac
+                if ligand_filter != "All Elements" and elements[j] != ligand_filter: continue
+                delta_f = (coords[j] @ inv_cell) - c_frac
                 delta_f -= np.round(delta_f)
-                cart_vec = delta_f @ self.cell
+                cart_vec = delta_f @ cell
                 dist = np.linalg.norm(cart_vec)
                 if r_min <= dist <= r_max:
                     site_bonds.append(dist)
-                    coordinating_ligands.append((self.atom_labels[j], cart_vec, dist))
+                    coordinating_ligands.append((atom_labels[j], cart_vec, dist))
 
-            # Hoppe 有效配位数 ECoN 计算
+            # Hoppe 有效配位数 ECoN
             if site_bonds:
-                d_min = np.min(site_bonds)
-                d_av = np.sum(site_bonds * np.exp(1.0 - (np.array(site_bonds)/d_min)**6)) / np.sum(np.exp(1.0 - (np.array(site_bonds)/d_min)**6))
-                w_i = np.exp(1.0 - (np.array(site_bonds) / d_av)**6)
-                econ_site = np.sum(w_i)
-                econ_total_list.append(econ_site)
+                arr = np.array(site_bonds)
+                d_min = np.min(arr)
+                d_av = np.sum(arr * np.exp(1.0 - (arr / d_min) ** 6)) / np.sum(np.exp(1.0 - (arr / d_min) ** 6))
+                w_i = np.exp(1.0 - (arr / d_av) ** 6)
+                econ_total_list.append(np.sum(w_i))
 
                 for k, (l_lbl, c_vec, d_val) in enumerate(coordinating_ligands):
-                    self.bond_lengths_data.append((c_label, l_lbl, d_val, w_i[k]))
-                    self.last_bond_lengths.append(d_val)
+                    bond_lengths_data.append((c_label, l_lbl, d_val, w_i[k]))
+                    last_bond_lengths.append(d_val)
 
-            # 键角计算与 Robinson 畸变分析
+            # 键角计算与畸变分析
             n_l = len(coordinating_ligands)
             if n_l >= 2:
                 for i in range(n_l):
@@ -269,25 +300,52 @@ class Tab2_Coord(QWidget):
                         cos_t = np.clip(np.dot(v1, v2) / (coordinating_ligands[i][2] * coordinating_ligands[j][2]), -1.0, 1.0)
                         ang = np.degrees(np.arccos(cos_t))
                         dev = np.abs(ang - ideal_target)
-                        self.bond_angles_data.append((c_label, f"{coordinating_ligands[i][0]}-{c_label}-{coordinating_ligands[j][0]}", ang, dev))
-                        self.last_bond_angles.append(ang)
-                        
-                        # 记录键长-键角配对关联
+                        bond_angles_data.append((c_label, f"{coordinating_ligands[i][0]}-{c_label}-{coordinating_ligands[j][0]}", ang, dev))
+                        last_bond_angles.append(ang)
+
                         avg_d = 0.5 * (coordinating_ligands[i][2] + coordinating_ligands[j][2])
-                        self.site_correlations.append((c_label, avg_d, ang))
+                        site_correlations.append((c_label, avg_d, ang))
+
+        return {
+            "bond_lengths_data": bond_lengths_data,
+            "bond_angles_data": bond_angles_data,
+            "last_bond_lengths": last_bond_lengths,
+            "last_bond_angles": last_bond_angles,
+            "site_correlations": site_correlations,
+            "econ_total_list": econ_total_list,
+        }
+
+    def _reset_coord_button(self):
+        self.btn_calc_coord.setEnabled(True)
+        self.btn_calc_coord.setText("⚡ Run Full Coordination & Distortion Analysis")
+
+    def _on_coordination_error(self, msg):
+        self._reset_coord_button()
+        QMessageBox.critical(self, "Coordination Error", msg)
+
+    def _on_coordination_computed(self, payload):
+        self._reset_coord_button()
+        if not payload:
+            return
+
+        self.bond_lengths_data = payload["bond_lengths_data"]
+        self.bond_angles_data = payload["bond_angles_data"]
+        self.last_bond_lengths = payload["last_bond_lengths"]
+        self.last_bond_angles = payload["last_bond_angles"]
+        self.site_correlations = payload["site_correlations"]
+        econ_total_list = payload["econ_total_list"]
 
         # 统计畸变参数
         if self.last_bond_lengths:
             b_arr = np.array(self.last_bond_lengths)
             b_mean = np.mean(b_arr)
             baur_d = np.mean(np.abs(b_arr - b_mean)) / b_mean if b_mean > 1e-4 else 0.0
-            
+
             sigma_sq, quad_elong, a_mean = 0.0, 1.0, 0.0
             if len(self.last_bond_angles) > 1:
                 a_arr = np.array(self.last_bond_angles)
                 a_mean = np.mean(a_arr)
-                # Robinson 键角方差 σ² 应围绕实际键角均值计算，而非理想角 ideal_target：
-                # 否则统计量随 ideal 参考变化，不反映真实角度离散度。
+                # Robinson 键角方差 σ² 应围绕实际键角均值计算，而非理想角
                 sigma_sq = np.sum((a_arr - a_mean)**2) / (len(a_arr) - 1)
                 quad_elong = np.mean((b_arr / b_mean)**2)
 
@@ -309,7 +367,7 @@ class Tab2_Coord(QWidget):
             self.table_lengths.setItem(r, 2, QTableWidgetItem(f"{d:.4f}"))
             self.table_lengths.setItem(r, 3, QTableWidgetItem(f"{w:.4f}"))
             for c in range(4): self.table_lengths.item(r, c).setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-            
+
         self.table_angles.setRowCount(len(self.bond_angles_data))
         for r, (m, p, a, dev) in enumerate(self.bond_angles_data):
             self.table_angles.setItem(r, 0, QTableWidgetItem(m))

@@ -11,6 +11,7 @@ from matplotlib.figure import Figure
 import matplotlib.pyplot as plt
 
 from AIMDtools.utils import AIMDParser
+from AIMDtools.physics import number_density, nernst_einstein_sigma
 from AIMDtools.dialogs import ExportDialog, SuperposeSetupDialog, OverlapFixDialog
 from AIMDtools.worker import AIMDCalcWorker
 from AIMDtools.plots import AIMDPlotter, HAS_SCIPY
@@ -203,7 +204,8 @@ class AIMDMainWidget(QWidget):
             'D_total (cm²/s):', 'Collective D_σ (cm²/s):', 'Haven Ratio (H_R):',
             'D_a (cm²/s):', 'D_b (cm²/s):', 'D_c (cm²/s):',
             'D1_principal (cm²/s):', 'D2_second (cm²/s):', 'D3_minor (cm²/s):', 'Anisotropy (FA):',
-            'Viscosity η (cP):', 'Motion Index α:', 'Avg B-factor (Å²):', 'Avg Gyration Rg (Å):'
+            'Viscosity η (cP):', 'Motion Index α:', 'Avg B-factor (Å²):', 'Avg Gyration Rg (Å):',
+            'σ_NE (S/cm):', 'σ_collective (S/cm):'
         ]
         self.metric_edits = {}
         for text in labels:
@@ -212,7 +214,14 @@ class AIMDMainWidget(QWidget):
             ed = QLineEdit("-"); ed.setReadOnly(True)
             lay_data.addWidget(ed)
             self.metric_edits[text] = ed
-            
+
+        # 电导率换算需要载流子电荷数（Li⁺/Na⁺ = 1，Mg²⁺ = 2，Al³⁺ = 3）
+        lbl_z = QLabel("Carrier charge z:")
+        lbl_z.setStyleSheet("font-weight: bold; font-size: 10.5px;")
+        lay_data.addWidget(lbl_z)
+        self.spin_z = QSpinBox(); self.spin_z.setRange(1, 4); self.spin_z.setValue(1)
+        lay_data.addWidget(self.spin_z)
+
         lay_data.addStretch()
         layout_right.addWidget(gb_plots, 1); layout_right.addWidget(gb_data, 0)
         main_layout.addWidget(panel_left); main_layout.addWidget(panel_right, 1)
@@ -318,7 +327,7 @@ class AIMDMainWidget(QWidget):
         self.btn_calc.setEnabled(False); self.worker = AIMDCalcWorker(params)
         self.worker.setParent(self)  # 由本控件管理 worker，避免运行中关窗导致悬空线程对象
         self.worker.error.connect(lambda e: self._on_worker_error(e))
-        self.worker.finished.connect(self._on_analysis_finished); self.worker.start()
+        self.worker.result.connect(self._on_analysis_finished); self.worker.start()
 
     def _on_worker_error(self, err_msg):
         self.btn_calc.setEnabled(True); QMessageBox.critical(self, "Execution Error", err_msg)
@@ -354,6 +363,19 @@ class AIMDMainWidget(QWidget):
         self.metric_edits['Avg B-factor (Å²):'].setText(f"{result['Avg_B']:.2f}")
         self.metric_edits['Avg Gyration Rg (Å):'].setText(f"{result['Avg_Rg']:.3f}")
 
+        # Nernst–Einstein 电导率：把扩散系数换算成宏观可比较的 S/cm
+        try:
+            n_m3 = number_density(result.get('N_mobile', 0), result.get('volume_A3', 0.0))
+            z_val = self.spin_z.value()
+            t_val = self.spin_T.value()
+            self.metric_edits['σ_NE (S/cm):'].setText(
+                f"{nernst_einstein_sigma(result['D_tot'], n_m3, z_val, t_val):.3e}")
+            self.metric_edits['σ_collective (S/cm):'].setText(
+                f"{nernst_einstein_sigma(result['D_sigma'], n_m3, z_val, t_val):.3e}")
+        except Exception:
+            self.metric_edits['σ_NE (S/cm):'].setText("N/A")
+            self.metric_edits['σ_collective (S/cm):'].setText("N/A")
+
         self.ax_top.clear()
         elem_name = self.cb_elem.currentText()
         t_full = result['time_ps_full']; t_trunc = result['time_ps_trunc']
@@ -369,7 +391,7 @@ class AIMDMainWidget(QWidget):
             self.ax_top.plot(t_trunc, result['fit_msd_c'], color='#2563eb', ls='--', lw=1.2, label='Fit c')
             
         self.ax_top.set_title("Mean Square Displacement (MSD) & Crystal Axis Components")
-        self.ax_top.set_xlabel("Time (ps)"); self.ax_top.set_ylabel(r"MSD (\(\mathrm{\AA}^2\))")
+        self.ax_top.set_xlabel("Time (ps)"); self.ax_top.set_ylabel("MSD (Å²)")
         self.ax_top.legend(loc='upper left', ncol=2, fontsize=7.5); self.ax_top.grid(True, linestyle='--', alpha=0.5)
         self.fig_top.tight_layout(); self.canvas_top.draw()
         self.switch_plot('Full RMSD')
@@ -438,14 +460,14 @@ class AIMDMainWidget(QWidget):
                 ax.plot(t, pd['rmsd_a_full'], color='#e11d48', lw=1.2, label=f'{elem_name}-a axis')
                 ax.plot(t, pd['rmsd_b_full'], color='#ca8a04', lw=1.2, label=f'{elem_name}-b axis')
                 ax.plot(t, pd['rmsd_c_full'], color='#2563eb', lw=1.2, label=f'{elem_name}-c axis')
-                ax.set_title("Full RMSD & Crystal Axis Components"); ax.set_xlabel("Time (ps)"); ax.set_ylabel(r"RMSD (\(\mathrm{\AA}\))"); ax.legend(loc='upper left', fontsize=8)
+                ax.set_title("Full RMSD & Crystal Axis Components"); ax.set_xlabel("Time (ps)"); ax.set_ylabel("RMSD (Å)"); ax.legend(loc='upper left', fontsize=8)
             elif 'Eq. RMSD' in mode:
                 t = pd['time_ps_trunc']
                 ax.plot(t, pd['rmsd_trunc'], color='#111827', lw=1.8, label='Total RMSD (Eq.)')
                 ax.plot(t, pd['rmsd_a_trunc'], color='#e11d48', lw=1.2, label=f'{elem_name}-a axis')
                 ax.plot(t, pd['rmsd_b_trunc'], color='#ca8a04', lw=1.2, label=f'{elem_name}-b axis')
                 ax.plot(t, pd['rmsd_c_trunc'], color='#2563eb', lw=1.2, label=f'{elem_name}-c axis')
-                ax.set_title("Equilibrated RMSD & Crystal Axis Components"); ax.set_xlabel("Time (ps)"); ax.set_ylabel(r"RMSD (\(\mathrm{\AA}\))"); ax.legend(loc='upper left', fontsize=8)
+                ax.set_title("Equilibrated RMSD & Crystal Axis Components"); ax.set_xlabel("Time (ps)"); ax.set_ylabel("RMSD (Å)"); ax.legend(loc='upper left', fontsize=8)
             elif 'Eq. RMSF' in mode:
                 indices = np.arange(1, len(pd['rmsf_trunc']) + 1)
                 st1 = ax.stem(indices, pd['rmsf_a_trunc'], linefmt='-', markerfmt='o', basefmt=' ', label=f'{elem_name}-a')
@@ -455,7 +477,7 @@ class AIMDMainWidget(QWidget):
                 st3 = ax.stem(indices, pd['rmsf_c_trunc'], linefmt='-', markerfmt='o', basefmt=' ', label=f'{elem_name}-c')
                 plt.setp(st3.stemlines, color='#2563eb'); plt.setp(st3.markerline, color='#2563eb')
                 ax.plot(indices, pd['rmsf_trunc'], color='black', marker='x', ls='--', lw=1.0, alpha=0.7, label='Total')
-                ax.set_title("Equilibrated RMSF & Components"); ax.set_xlabel("Atom Index"); ax.set_ylabel(r"RMSF (\(\mathrm{\AA}\))"); ax.legend(loc='upper right', fontsize=8)
+                ax.set_title("Equilibrated RMSF & Components"); ax.set_xlabel("Atom Index"); ax.set_ylabel("RMSF (Å)"); ax.legend(loc='upper right', fontsize=8)
             elif 'Full RMSF' in mode:
                 indices = np.arange(1, len(pd['rmsf_full']) + 1)
                 st1 = ax.stem(indices, pd['rmsf_a_full'], linefmt='-', markerfmt='o', basefmt=' ', label=f'{elem_name}-a')
@@ -465,19 +487,19 @@ class AIMDMainWidget(QWidget):
                 st3 = ax.stem(indices, pd['rmsf_c_full'], linefmt='-', markerfmt='o', basefmt=' ', label=f'{elem_name}-c')
                 plt.setp(st3.stemlines, color='#2563eb'); plt.setp(st3.markerline, color='#2563eb')
                 ax.plot(indices, pd['rmsf_full'], color='black', marker='x', ls='--', lw=1.0, alpha=0.7, label='Total')
-                ax.set_title("Full RMSF & Components"); ax.set_xlabel("Atom Index"); ax.set_ylabel(r"RMSF (\(\mathrm{\AA}\))"); ax.legend(loc='upper right', fontsize=8)
+                ax.set_title("Full RMSF & Components"); ax.set_xlabel("Atom Index"); ax.set_ylabel("RMSF (Å)"); ax.legend(loc='upper right', fontsize=8)
             elif 'Eq. Radius of Gyration' in mode:
                 ax.plot(pd['time_ps_trunc'], pd['rg_trunc'], color='#111827', lw=1.8, label='Rg (Total)')
                 ax.plot(pd['time_ps_trunc'], pd['rgx_trunc'], color='#e11d48', lw=1.2, label='Rg_X')
                 ax.plot(pd['time_ps_trunc'], pd['rgy_trunc'], color='#ca8a04', lw=1.2, label='Rg_Y')
                 ax.plot(pd['time_ps_trunc'], pd['rgz_trunc'], color='#2563eb', lw=1.2, label='Rg_Z')
-                ax.set_title("Equilibrated Rg & Components"); ax.set_xlabel("Time (ps)"); ax.set_ylabel(r"Rg (\(\mathrm{\AA}\))"); ax.legend(loc='best', fontsize=8)
+                ax.set_title("Equilibrated Rg & Components"); ax.set_xlabel("Time (ps)"); ax.set_ylabel("Rg (Å)"); ax.legend(loc='best', fontsize=8)
             elif 'Full Rg' in mode:
                 ax.plot(pd['time_ps_full'], pd['rg_full'], color='#111827', lw=1.8, label='Rg (Total)')
                 ax.plot(pd['time_ps_full'], pd['rgx_full'], color='#e11d48', lw=1.2, label='Rg_X')
                 ax.plot(pd['time_ps_full'], pd['rgy_full'], color='#ca8a04', lw=1.2, label='Rg_Y')
                 ax.plot(pd['time_ps_full'], pd['rgz_full'], color='#2563eb', lw=1.2, label='Rg_Z')
-                ax.set_title("Full Rg & Components"); ax.set_xlabel("Time (ps)"); ax.set_ylabel(r"Rg (\(\mathrm{\AA}\))"); ax.legend(loc='best', fontsize=8)
+                ax.set_title("Full Rg & Components"); ax.set_xlabel("Time (ps)"); ax.set_ylabel("Rg (Å)"); ax.legend(loc='best', fontsize=8)
 
         if len(fig.axes) > 0 and fig.axes[0].name != '3d':
             fig.axes[0].grid(True, linestyle='--', alpha=0.5)

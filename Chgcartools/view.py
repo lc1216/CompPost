@@ -331,7 +331,7 @@ class ChgcarMainWidget(QWidget):
         self.worker.setParent(self)  # 由本控件管理 worker，避免运行中关窗导致悬空线程对象
         self.worker.progress.connect(lambda msg: self.lbl_file.setText(msg))
         self.worker.error.connect(self._on_worker_error)
-        self.worker.finished.connect(lambda res: self._on_worker_finished(res, os.path.basename(fname)))
+        self.worker.result.connect(lambda res: self._on_worker_finished(res, os.path.basename(fname)))
         self.worker.start()
 
     def select_diff_file(self, key, label_widget):
@@ -349,7 +349,7 @@ class ChgcarMainWidget(QWidget):
         self.worker.setParent(self)  # 由本控件管理 worker，避免运行中关窗导致悬空线程对象
         self.worker.progress.connect(lambda msg: self.lbl_file.setText(msg))
         self.worker.error.connect(self._on_worker_error)
-        self.worker.finished.connect(lambda res: self._on_worker_finished(res, "Δρ (AB - A - B)"))
+        self.worker.result.connect(lambda res: self._on_worker_finished(res, "Δρ (AB - A - B)"))
         self.worker.start()
 
     def load_bader_acf(self):
@@ -491,7 +491,7 @@ class ChgcarMainWidget(QWidget):
         axis_name = ["a", "b", "c"][self.current_curve_data['axis_index']]
 
         line_color = '#0284c7' if not self.is_locpot else '#7c3aed'
-        label_raw = r"Planar Average \(\bar{V}(z)\)" if self.is_locpot else r"Planar Density \(\bar{\rho}(z)\)"
+        label_raw = "Planar Average V̄(z)" if self.is_locpot else "Planar Density ρ̄(z)"
         ax.plot(d, p, color=line_color, lw=1.5, alpha=0.35 if macro_p is not None else 1.0, label=label_raw)
         
         if macro_p is not None:
@@ -503,13 +503,13 @@ class ChgcarMainWidget(QWidget):
 
         if self.chk_cum_electrons.isChecked() and not self.is_locpot:
             ax_cum = ax.twinx()
-            ax_cum.plot(d, self.current_curve_data['cumulative'], color='#10b981', lw=1.6, ls='--', label=r'Cumulative Integral \(\Delta q(z)\)')
+            ax_cum.plot(d, self.current_curve_data['cumulative'], color='#10b981', lw=1.6, ls='--', label='Cumulative Integral Δq(z)')
             ax_cum.set_ylabel(r"Cumulative Electron Integral (e)", color='#10b981')
             ax_cum.tick_params(axis='y', labelcolor='#10b981')
 
         ax.set_title(f"Planar Average Profile along {axis_name}-axis (Normal Proj. Height)", fontsize=11, fontweight='bold')
-        ax.set_xlabel(f"Projection Distance \(h_{axis_name}\) (Å)", fontsize=10)
-        ax.set_ylabel("Electrostatic Potential (eV)" if self.is_locpot else r"Linear Density \(\bar{\rho}\) (\(\mathrm{e/\AA}\))", fontsize=10)
+        ax.set_xlabel(f"Projection Distance h({axis_name}) (Å)", fontsize=10)
+        ax.set_ylabel("Electrostatic Potential (eV)" if self.is_locpot else "Linear Density ρ̄ (e/Å)", fontsize=10)
         ax.set_xlim(0, h_proj)
         ax.grid(True, linestyle='--', alpha=0.4)
         ax.legend(loc='upper right', fontsize=8.5, frameon=True)

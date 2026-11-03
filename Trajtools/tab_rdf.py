@@ -7,6 +7,7 @@ from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPu
 from PyQt6.QtCore import Qt
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
+from Trajtools.compute_worker import FunctionWorker
 
 class Tab1_RDF(QWidget):
     def __init__(self, parent=None):
@@ -15,7 +16,18 @@ class Tab1_RDF(QWidget):
         self.r_grid = np.array([])
         self.gr = np.array([])
         self.nr = np.array([])
+        self._worker = None
         self.init_ui()
+
+    def closeEvent(self, event):
+        """关闭时终止仍在运行的 RDF 计算线程。"""
+        w = getattr(self, '_worker', None)
+        if w is not None and w.isRunning():
+            w.requestInterruption()
+            w.wait(3000)
+            w.deleteLater()
+            self._worker = None
+        super().closeEvent(event)
 
     def init_ui(self):
         lay_tab = QHBoxLayout(self)
@@ -137,50 +149,84 @@ class Tab1_RDF(QWidget):
         else:
             target_mask = (self.elements == ligand_group)
 
-        inv_cell = np.linalg.inv(self.cell)
-        vol = np.abs(np.linalg.det(self.cell))
+        # 快照参数后交给后台线程：工作线程不得读取任何 Qt 控件
+        coords, elements, cell = self.coords, self.elements, self.cell
+        self._rdf_context = (center_text, ligand_group)
+
+        self.btn_calc1.setEnabled(False)
+        self.btn_calc1.setText("⏳ Computing RDF ...")
+        self._worker = FunctionWorker(
+            lambda: self._compute_rdf(coords, elements, cell, center_indices,
+                                      target_mask, r_min, r_max, dr, sigma),
+            parent=self,
+        )
+        self._worker.result.connect(self._on_rdf_computed)
+        self._worker.error.connect(self._on_rdf_error)
+        self._worker.start()
+
+    @staticmethod
+    def _compute_rdf(coords, elements, cell, center_indices, target_mask, r_min, r_max, dr, sigma):
+        """纯计算：最小镜像法统计对间距，归一化为 g(r) 并给出积分 N(r)。
+
+        不访问任何 Qt 控件。返回 None 表示截断范围内没有任何原子对。
+        """
+        inv_cell = np.linalg.inv(cell)
+        vol = np.abs(np.linalg.det(cell))
         n_targets = np.sum(target_mask)
         rho = n_targets / vol if vol > 0 else 1.0
 
         bins = np.arange(r_min, r_max + dr, dr)
-        self.r_grid = 0.5 * (bins[:-1] + bins[1:])
-        hist_raw = np.zeros(len(self.r_grid))
+        r_grid = 0.5 * (bins[:-1] + bins[1:])
 
-        # 最小镜像法计算所有对间距
         all_dists = []
         for c_idx in center_indices:
-            c_pos = self.coords[c_idx]
-            c_frac = c_pos @ inv_cell
-            
+            c_frac = coords[c_idx] @ inv_cell
+
             sub_mask = target_mask.copy()
             sub_mask[c_idx] = False
             sub_indices = np.where(sub_mask)[0]
-            if len(sub_indices) == 0: continue
-            
-            delta_f = (self.coords[sub_indices] @ inv_cell) - c_frac
+            if len(sub_indices) == 0:
+                continue
+
+            delta_f = (coords[sub_indices] @ inv_cell) - c_frac
             delta_f -= np.round(delta_f)
-            dists = np.linalg.norm(delta_f @ self.cell, axis=1)
+            dists = np.linalg.norm(delta_f @ cell, axis=1)
             valid = (dists >= r_min) & (dists <= r_max)
             all_dists.extend(dists[valid])
 
         if not all_dists:
+            return None
+
+        counts, _ = np.histogram(all_dists, bins=bins)
+        shell_vols = (4.0 / 3.0) * np.pi * (bins[1:] ** 3 - bins[:-1] ** 3)
+        ideal_counts = rho * shell_vols * len(center_indices)
+        gr = counts / ideal_counts if np.all(ideal_counts > 0) else counts.astype(float)
+
+        if sigma > 0:
+            from scipy.ndimage import gaussian_filter1d
+            gr = gaussian_filter1d(gr, sigma=sigma / dr)
+
+        nr = np.cumsum(counts) / float(len(center_indices))
+        return {"r_grid": r_grid, "gr": gr, "nr": nr}
+
+    def _reset_rdf_button(self):
+        self.btn_calc1.setEnabled(True)
+        self.btn_calc1.setText("⚡ Execute High-Resolution RDF")
+
+    def _on_rdf_error(self, msg):
+        self._reset_rdf_button()
+        QMessageBox.critical(self, "RDF Error", msg)
+
+    def _on_rdf_computed(self, payload):
+        self._reset_rdf_button()
+        if not payload:
             QMessageBox.information(self, "Info", "No atom pairs found within cutoff range.")
             return
 
-        counts, _ = np.histogram(all_dists, bins=bins)
-        
-        # 归一化为径向分布函数 g(r)
-        shell_vols = (4.0 / 3.0) * np.pi * (bins[1:]**3 - bins[:-1]**3)
-        ideal_counts = rho * shell_vols * len(center_indices)
-        self.gr = counts / ideal_counts if np.all(ideal_counts > 0) else counts.astype(float)
-        
-        # 高斯平滑
-        if sigma > 0:
-            from scipy.ndimage import gaussian_filter1d
-            self.gr = gaussian_filter1d(self.gr, sigma=sigma/dr)
-
-        # 积分配位数 N(r)
-        self.nr = np.cumsum(counts) / float(len(center_indices))
+        center_text, ligand_group = self._rdf_context
+        self.r_grid = payload["r_grid"]
+        self.gr = payload["gr"]
+        self.nr = payload["nr"]
 
         # 刷新表格 (提取前 20 个特征步)
         step_stride = max(1, len(self.r_grid) // 25)
@@ -205,7 +251,7 @@ class Tab1_RDF(QWidget):
         self.ax1.clear()
         self.ax1.plot(self.r_grid, self.gr, color='#0284c7', lw=2.0, label=r'Radial Dist. $g(r)$')
         self.ax1.fill_between(self.r_grid, 0, self.gr, color='#0284c7', alpha=0.2)
-        
+
         if self.chk_integral.isChecked():
             self._ax2 = self.ax1.twinx()
             self._ax2.plot(self.r_grid, self.nr, color='#e11d48', lw=1.6, ls='--', label=r'Coordination $N(r)$')

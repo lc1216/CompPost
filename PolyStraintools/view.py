@@ -210,7 +210,7 @@ class PolyStrainMainWidget(QWidget):
         self.worker = PolyStrainWorker(params)
         self.worker.setParent(self)  # 由本控件管理 worker，避免运行中关窗导致悬空线程对象
         self.worker.error.connect(lambda e: self._on_worker_error(e))
-        self.worker.finished.connect(self._on_tracking_finished)
+        self.worker.result.connect(self._on_tracking_finished)
         self.worker.start()
 
     def _on_worker_error(self, err):

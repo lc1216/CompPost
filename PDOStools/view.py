@@ -533,14 +533,15 @@ class PDOSMainWidget(QWidget):
         self.ax_main.axhline(0, color='gray', lw=0.8, alpha=0.6)
         
         self.ax_main.set_title(f"Crystal Orbital Hamilton Population (-COHP) | {sel_bond}", fontsize=11, fontweight='bold')
-        self.ax_main.set_xlabel(r"\(E - E_F\) (eV)" if self.chk_fermi.isChecked() else "Energy (eV)", fontsize=10)
+        self.ax_main.set_xlabel("E - E_F (eV)" if self.chk_fermi.isChecked() else "Energy (eV)", fontsize=10)
         self.ax_main.set_ylabel("-COHP / cell (eV⁻¹)", fontsize=10)
         self.ax_main.grid(True, ls='--', alpha=0.5)
         self.ax_main.legend(loc='upper right', fontsize=8.5)
         
         min_e, max_e = self.edit_min_e.value(), self.edit_max_e.value()
         if min_e < max_e: self.ax_main.set_xlim(min_e, max_e)
-        self.fig.tight_layout()
+        # 主轴由 add_axes() 手动定位（右侧预留外置图例空间），与 tight_layout 不兼容；
+        # 调用它会触发 "Axes not compatible with tight_layout" 警告并可能扰乱既定布局，故移除。
         self.canvas.draw()
 
     def render_pdos_plot(self):
@@ -649,7 +650,7 @@ class PDOSMainWidget(QWidget):
         # 2. 自旋属性
         elif "3. Spin Property" in active_chart:
             is_density = (mid_mode == 'Spin Density (Up - Down)')
-            self.ax_main.set_title(r"Spin Density (\(\Delta\)D)" if is_density else "Spin Polarization (P)", fontsize=11, fontweight='bold')
+            self.ax_main.set_title("Spin Density (ΔD)" if is_density else "Spin Polarization (P)", fontsize=11, fontweight='bold')
             for idx, (label, el_i, o_key, is_g) in enumerate(sanitized_queue):
                 orb_data = self.plot_data['GlobalTotal'] if is_g else self.plot_data['Orbitals'][el_i]
                 sd = orb_data['UP_interp'][o_key] - orb_data['DW_interp'][o_key]
@@ -662,21 +663,21 @@ class PDOSMainWidget(QWidget):
                     mask = denom > (denom.max() * 1e-4)
                     pr[mask] = sd[mask] / denom[mask]
                     self.ax_main.plot(e_common, pr, color=colors[idx], label=label, lw=1.5)
-            self.ax_main.set_ylabel(r"\(\Delta\)D (states/eV)" if is_density else "Ratio", fontsize=10)
+            self.ax_main.set_ylabel("ΔD (states/eV)" if is_density else "Ratio", fontsize=10)
 
         # 3. 净自旋累积电子数
         elif "4. Cumulative" in active_chart:
-            self.ax_main.set_title(r"Cumulative Net Spin Electrons (\(\Delta\)N)", fontsize=11, fontweight='bold')
+            self.ax_main.set_title("Cumulative Net Spin Electrons (ΔN)", fontsize=11, fontweight='bold')
             for idx, (label, el_i, o_key, is_g) in enumerate(sanitized_queue):
                 orb_data = self.plot_data['GlobalTotal'] if is_g else self.plot_data['Orbitals'][el_i]
                 sd = orb_data['UP_interp'][o_key] - orb_data['DW_interp'][o_key]
                 int_p = cumulative_trapezoid(sd, e_common, initial=0)
                 self.ax_main.plot(e_common, int_p, color=colors[idx], label=label, lw=1.5)
-            self.ax_main.set_ylabel(r"\(\Delta\)N (e)", fontsize=10)
+            self.ax_main.set_ylabel("ΔN (e)", fontsize=10)
 
         self.ax_main.axvline(0, color='black', ls='--', lw=1.0, alpha=0.8)
         self.ax_main.axhline(0, color='gray', lw=0.8, alpha=0.6)
-        self.ax_main.set_xlabel(r"\(E - E_F\) (eV)" if self.chk_fermi.isChecked() else "Energy (eV)", fontsize=10)
+        self.ax_main.set_xlabel("E - E_F (eV)" if self.chk_fermi.isChecked() else "Energy (eV)", fontsize=10)
         self.ax_main.grid(True, ls='--', alpha=0.5)
         self.ax_main.legend(loc='center left', bbox_to_anchor=(1.02, 0.5), fontsize=8.0, frameon=True)
 
@@ -685,7 +686,7 @@ class PDOSMainWidget(QWidget):
         min_y, max_y = self.edit_min_y.value(), self.edit_max_y.value()
         if min_y < max_y: self.ax_main.set_ylim(min_y, max_y)
 
-        self.fig.tight_layout()
+        # 同上：主轴为 add_axes 手动布局，移除 tight_layout 以免不兼容警告。
         self.canvas.draw()
 
     def export_vector_figure(self):

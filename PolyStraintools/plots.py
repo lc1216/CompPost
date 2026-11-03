@@ -26,7 +26,7 @@ class PolyStrainPlotter:
                 ax.plot(x_line, np.polyval(p, x_line), color='#e11d48', lw=2.2, ls='--', 
                         label=f'Global Trend (Slope: {res["slope_dv_dd"]:.3f} Å²)')
 
-            ax.set_title(rf"All {elem} Sites: Distance vs Polyhedral Volume (\(d \sim V\)) [Site-Colored]")
+            ax.set_title(rf"All {elem} Sites: Distance vs Polyhedral Volume (d ~ V) [Site-Colored]")
             ncol = min(4, max(1, (N_sites + 1) // 10 + 1))
             ax.legend(loc='upper right', fontsize=7.5, ncol=ncol, framealpha=0.9)
         else:
@@ -49,16 +49,16 @@ class PolyStrainPlotter:
                 
                 cov = np.cov(d_valid, v_valid)
                 r_s = cov[0, 1] / (np.std(d_valid) * np.std(v_valid)) if (np.std(d_valid)*np.std(v_valid)) > 1e-6 else 0.0
-                info_text = f"Site #{s+1} Details\n\(V_0\): {res['site_v0'][s]:.3f} Å³\nCorr. R: {r_s:.3f}\nSlope: {p_s[0]:.3f} Å²"
+                info_text = f"Site #{s+1} Details\nV₀: {res['site_v0'][s]:.3f} Å³\nCorr. R: {r_s:.3f}\nSlope: {p_s[0]:.3f} Å²"
                 ax.text(0.04, 0.85, info_text, transform=ax.transAxes, fontsize=8.5, fontweight='bold',
                         bbox=dict(facecolor='white', alpha=0.9, edgecolor='#0284c7', boxstyle='round,pad=0.4'))
 
-            ax.axhline(res['site_v0'][s], color='gray', ls=':', lw=1.2, alpha=0.7, label=rf'\(V_0 = {res["site_v0"][s]:.3f}\ \mathrm{{\AA}}^3\)')
-            ax.set_title(rf"Individual Site {elem}#{s+1}: Distance vs Polyhedral Volume (\(d \sim V\))")
+            ax.axhline(res['site_v0'][s], color='gray', ls=':', lw=1.2, alpha=0.7, label=f'V₀ = {res["site_v0"][s]:.3f} Å³')
+            ax.set_title(rf"Individual Site {elem}#{s+1}: Distance vs Polyhedral Volume (d ~ V)")
             ax.legend(loc='lower right', fontsize=8.5)
 
-        ax.set_xlabel(r"Displacement Distance \(d = \|\mathbf{r}(t) - \mathbf{r}(0)\|\) (\(\mathrm{\AA}\))")
-        ax.set_ylabel(r"Instantaneous Volume \(V\) (\(\mathrm{\AA}^3\))")
+        ax.set_xlabel("Displacement Distance d = |r(t) - r(0)| (Å)")
+        ax.set_ylabel("Instantaneous Volume V (Å³)")
         ax.grid(True, linestyle='--', alpha=0.5)
 
     @staticmethod
@@ -83,16 +83,16 @@ class PolyStrainPlotter:
             bin_means = np.array(bin_means)
             bin_stds = np.array(bin_stds)
 
-            ax.plot(valid_centers, bin_means, '-o', color='#0284c7', lw=2.2, markersize=5.0, label=r'Binned Mean Profile \(\langle V(d) \rangle\)')
-            ax.fill_between(valid_centers, bin_means - bin_stds, bin_means + bin_stds, color='#0284c7', alpha=0.25, label=r'Dispersion Band (\(\pm \sigma\))')
+            ax.plot(valid_centers, bin_means, '-o', color='#0284c7', lw=2.2, markersize=5.0, label='Binned Mean Profile V̄(d)')
+            ax.fill_between(valid_centers, bin_means - bin_stds, bin_means + bin_stds, color='#0284c7', alpha=0.25, label='Dispersion Band (± σ)')
             
             info_text = f"Correlation R : {res['r_corr_dv']:.3f}\nSlope dV/dd  : {res['slope_dv_dd']:.3f} Å²"
             ax.text(0.04, 0.85, info_text, transform=ax.transAxes, fontsize=9.0, fontweight='bold',
                     bbox=dict(facecolor='white', alpha=0.9, edgecolor='#0284c7', boxstyle='round,pad=0.5'))
 
-        ax.set_title(r"Ensemble Mean Volume vs Distance Profile \(\langle V(d) \rangle\)")
-        ax.set_xlabel(r"Displacement Distance \(d\) (\(\mathrm{\AA}\))")
-        ax.set_ylabel(r"Mean Polyhedral Volume \(\langle V \rangle\) (\(\mathrm{\AA}^3\))")
+        ax.set_title("Ensemble Mean Volume vs Distance Profile V̄(d)")
+        ax.set_xlabel("Displacement Distance d (Å)")
+        ax.set_ylabel("Mean Polyhedral Volume V̄ (Å³)")
         ax.grid(True, linestyle='--', alpha=0.5)
         ax.legend(loc='lower right', fontsize=8.5)
 
@@ -109,10 +109,10 @@ class PolyStrainPlotter:
             eps_vol = res['vol_strain_t']
             eta_shear = res['shear_strain_t']
 
-            ax_top.plot(t, v_mean, color='#8b5cf6', lw=1.8, label=rf'Mean Volume \(\langle V(t) \rangle\) ({elem}-{ligand})')
-            ax_top.fill_between(t, v_mean - v_std, v_mean + v_std, color='#8b5cf6', alpha=0.25, label=r'Dispersion (\(\pm \sigma\))')
-            ax_top.axhline(v_mean[0], color='gray', ls='--', lw=1.0, alpha=0.7, label=rf'\(V_0 = {v_mean[0]:.3f}\ \mathrm{{\AA}}^3\)')
-            ax_top.set_title(rf"Dynamic Polyhedral Volume Evolution \(\langle V(t) \rangle\) [{elem} Sites]")
+            ax_top.plot(t, v_mean, color='#8b5cf6', lw=1.8, label=f'Mean Volume V̄(t) ({elem}-{ligand})')
+            ax_top.fill_between(t, v_mean - v_std, v_mean + v_std, color='#8b5cf6', alpha=0.25, label='Dispersion (± σ)')
+            ax_top.axhline(v_mean[0], color='gray', ls='--', lw=1.0, alpha=0.7, label=f'V₀ = {v_mean[0]:.3f} Å³')
+            ax_top.set_title(f"Dynamic Polyhedral Volume Evolution V̄(t) [{elem} Sites]")
         else:
             s = sel_site_idx - 1
             v_s = res['vol_time_all'][:, s]
@@ -120,17 +120,17 @@ class PolyStrainPlotter:
             eps_vol = (v_s - v0_s) / v0_s * 100.0 if v0_s > 0 else np.zeros_like(v_s)
             eta_shear = np.abs(v_s - v0_s) / v0_s * 50.0 if v0_s > 0 else np.zeros_like(v_s)
 
-            ax_top.plot(t, v_s, color='#8b5cf6', lw=1.8, label=rf'Site Volume \(V(t)\) ({elem}#{s+1}-{ligand})')
-            ax_top.axhline(v0_s, color='gray', ls='--', lw=1.0, alpha=0.7, label=rf'\(V_0 = {v0_s:.3f}\ \mathrm{{\AA}}^3\)')
+            ax_top.plot(t, v_s, color='#8b5cf6', lw=1.8, label=f'Site Volume V(t) ({elem}#{s+1}-{ligand})')
+            ax_top.axhline(v0_s, color='gray', ls='--', lw=1.0, alpha=0.7, label=f'V₀ = {v0_s:.3f} Å³')
             ax_top.set_title(rf"Individual Site {elem}#{s+1} Polyhedral Volume Evolution")
 
         ax_top.set_xlabel("Time (ps)")
-        ax_top.set_ylabel(r"Volume \(V\) (\(\mathrm{\AA}^3\))")
+        ax_top.set_ylabel("Volume V (Å³)")
         ax_top.grid(True, linestyle='--', alpha=0.5)
         ax_top.legend(loc='best', fontsize=8)
 
-        ax_bot.plot(t, eps_vol, color='#e11d48', lw=1.6, label=r'Volumetric Strain \(\varepsilon_{\mathrm{vol}}\) (%)')
-        ax_bot.plot(t, eta_shear, color='#ca8a04', lw=1.5, label=r'Shear Strain \(\eta_{\mathrm{shear}}\) (%)')
+        ax_bot.plot(t, eps_vol, color='#e11d48', lw=1.6, label='Volumetric Strain ε_vol (%)')
+        ax_bot.plot(t, eta_shear, color='#ca8a04', lw=1.5, label='Shear Strain η_shear (%)')
         ax_bot.axhline(0, color='black', lw=0.8, alpha=0.6)
         ax_bot.set_title(rf"Coordination Strain & Lattice Breathing Dynamics")
         ax_bot.set_xlabel("Time (ps)")
@@ -145,7 +145,7 @@ class PolyStrainPlotter:
         ax.plot(res['freq_cm'], res['breathing_fft'], color='#10b981', lw=1.8, label='Polyhedral Breathing Mode FFT')
         ax.fill_between(res['freq_cm'], 0, res['breathing_fft'], color='#10b981', alpha=0.2)
         ax.set_title(rf"Polyhedral Lattice Breathing Vibrational Spectrum [{elem}]")
-        ax.set_xlabel(r"Wavenumber \(\nu\) (\(\mathrm{cm}^{-1}\))")
+        ax.set_xlabel("Wavenumber ν (cm⁻¹)")
         ax.set_ylabel("Breathing Intensity (arb. units)")
         
         valid_peaks = res['freq_cm'][res['breathing_fft'] > np.max(res['breathing_fft']) * 0.05]

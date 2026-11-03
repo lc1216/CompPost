@@ -4,11 +4,28 @@ This skill guides the design, decoupling, and refactoring of scientific Python d
 
 ## Core Architectural Rules
 
-1. **Zero-Coupling Sub-Tools**: Every tool folder (e.g. `AIMDtools`, `Trajtools`) must be completely self-contained. It contains its own file parsers, UI view, plotting engines, background workers, and standalone launcher (`main.py`). Never allow sub-tools to import from an external shared utility package.
+1. **Zero-Coupling Sub-Tools (domain layer)**: Every tool folder (e.g. `AIMDtools`, `Trajtools`) owns its **domain** logic: file parsers, physics kernels, plotting engines, UI view and standalone launcher (`main.py`). Never inline domain parsers into a shared package — see the "Shared Kernel" section below for the one sanctioned exception.
 2. **Dual-Context Path Safety**: The `main.py` entry point inside every tool subfolder must resolve and inject the parent root directory into `sys.path` before local package imports. This guarantees direct execution from any directory without `ModuleNotFoundError`.
 3. **Widget Contract Interface**: The primary UI class in `view.py` inherits from `QWidget` and takes `parent_widget=None` as its argument. This enables seamless embedding as a tab or stack page in the master application.
 4. **Data Parser Inward Migration**: Do not maintain a shared monolithic utility like `cv_utils.py`. Migrate and inline only the necessary format parsing routines directly into each tool's `utils.py` or `core.py`.
 5. **Decoupled Styling & Persistence**: Manage visual themes and preferences via a dedicated settings tool that persists configuration to disk (e.g. JSON in user home) and synchronizes both Qt stylesheets and Matplotlib runtime parameters.
+
+## Shared Kernel (`comppost_core`) — sanctioned exception
+
+Strict zero-coupling was creating pure duplication: `parseXYZSteps` / `parseCELLSteps` / `parseOUTSteps` were copied near-verbatim across `AIMDtools`, `PolyStraintools` and `HopTracktools`, and four workers each re-declared the same Qt signal block — three of them accidentally shadowing `QThread.finished`.
+
+**Decision (hybrid):** a single shared package, `comppost_core`, holds **infrastructure only**:
+
+| Module | Contents | Not allowed here |
+| --- | --- | --- |
+| `worker.py` | `ComputeWorker` base class: `result` / `error` / `progress` signals, `stop()` | any scientific computation |
+| `results.py` | Result-payload dataclasses + field contracts (`validate_result`) | parsers, physics |
+
+Rules:
+
+- Domain parsers and physics kernels **stay** per-tool. Do not move them into `comppost_core`.
+- Never name a worker's completion signal `finished` — it shadows `QThread.finished`. Subclass `ComputeWorker` and emit `result`.
+- Every tool's `main.py` already injects the repo root into `sys.path`, so `from comppost_core...` works in both standalone and aggregated contexts.
 
 ## Scientific Plotting Typography & Symbols
 

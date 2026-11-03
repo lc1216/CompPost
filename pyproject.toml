@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "comppost"
+version = "0.1.0"
+description = "CompPost Suite Pro — decoupled micro-toolchain for computational materials science post-processing"
+readme = "README.md"
+requires-python = ">=3.9"
+# 全部依赖的唯一来源（各子工具的 requirements.md 仅作指针）
+dependencies = [
+    "numpy>=1.22.0",
+    "scipy>=1.8.0",
+    "matplotlib>=3.5.0",
+    "PyQt6>=6.4.0",
+    "pymatgen>=2023.1.1",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7.0"]
+
+[tool.setuptools]
+py-modules = ["CompPost_app"]
+
+[tool.setuptools.packages.find]
+include = [
+    "comppost_core*",
+    "AIMDtools*",
+    "BVELtools*",
+    "Chgcartools*",
+    "HopTracktools*",
+    "PDOStools*",
+    "PolyStraintools*",
+    "Settingstools*",
+    "Trajtools*",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# 关闭缓存插件：部分受限环境下 .pytest_cache 无法写入，会产生噪声警告
+addopts = "-ra -q -p no:cacheprovider"

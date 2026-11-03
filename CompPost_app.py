@@ -8,7 +8,10 @@ import matplotlib
 matplotlib.use('qtagg')
 
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QHBoxLayout, 
-                             QVBoxLayout, QStackedWidget, QTabBar, QLabel, QFrame)
+                             QVBoxLayout, QStackedWidget, QTabBar, QLabel, QFrame,
+                             QPushButton, QFileDialog, QMessageBox)
+
+from comppost_core.report import collect_figures, collect_metrics, save_figures_pdf
 from PyQt6.QtGui import QFont
 from PyQt6.QtCore import Qt
 
@@ -92,6 +95,13 @@ class CompPostApp(QMainWindow):
             self.tab_bar.addTab(route["name"])
 
         lay_header.addWidget(self.tab_bar, 1)
+
+        self.btn_pdf = QPushButton("📄 PDF Report")
+        self.btn_pdf.setToolTip("把各模块当前已渲染的图汇总导出为单个 PDF")
+        self.btn_pdf.setFixedHeight(30)
+        self.btn_pdf.clicked.connect(self.export_pdf_report)
+        lay_header.addWidget(self.btn_pdf)
+
         main_layout.addWidget(header_bar)
 
         # ================= 宽幅主工作区堆叠容器 =================
@@ -109,7 +119,10 @@ class CompPostApp(QMainWindow):
         # 启动时读取持久化主题配置并刷新视窗
         cfg = ThemeManager.load_saved_config()
         Mod7_Settings.apply_settings(cfg["theme"], cfg["font"], cfg["size"], show_msg=False, parent_window=self)
+        # 注意：QTabBar 默认 currentIndex 已是 0，setCurrentIndex(0) 不会发出
+        # currentChanged，因此必须显式构建首页，否则启动时首屏是空白的。
         self.tab_bar.setCurrentIndex(0)
+        self.switch_module(0)
 
     def switch_module(self, index):
         self.main_stack.setCurrentIndex(index)
@@ -142,6 +155,41 @@ class CompPostApp(QMainWindow):
                 r["instance"] = r["class"](container)
                 lay.addWidget(r["instance"])
                 break
+
+    def export_pdf_report(self):
+        """把各模块当前已渲染的图汇总成一个 PDF 报告。"""
+        entries = []
+        metrics = []
+        for route in self.routes:
+            instance = route["instance"]
+            if instance is None:
+                continue          # 尚未打开过的模块没有结果
+            entries.extend(collect_figures(instance, prefix=route["name"]))
+            values = collect_metrics(instance)
+            if values:
+                metrics.append((route["name"], values))
+
+        if not entries and not metrics:
+            QMessageBox.information(
+                self, "PDF Report",
+                "当前还没有可导出的内容。\n请先载入数据并运行至少一个分析。")
+            return
+
+        fname, _ = QFileDialog.getSaveFileName(
+            self, "Export PDF Report", "CompPost_Report.pdf", "PDF Files (*.pdf)")
+        if not fname:
+            return
+
+        try:
+            summary = save_figures_pdf(fname, entries, metrics=metrics)
+        except Exception as exc:
+            QMessageBox.critical(self, "PDF Report", f"导出失败：{exc}")
+            return
+
+        QMessageBox.information(
+            self, "PDF Report",
+            f"已导出 {summary['figures']} 张图、{summary['metrics_pages']} 页指标表格\n"
+            f"（含封面共 {summary['total_pages']} 页）。")
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)

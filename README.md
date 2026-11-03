@@ -41,6 +41,12 @@ CompPost/
 │   ├── tab_strain.py         # 静态多面体凸包体积、表面积与球形度 (Sphericity)
 │   ├── tab_voronoi.py        # 静态 Voronoi 拓扑指数  与共面/共边连通网络
 │   ├── tab_extract.py        # 多面体物理切片、真空盒填充与坐标对齐导出
+│   ├── tab_steinhardt.py     # Steinhardt 取向序参量 q4/q6 与相分类
+│   ├── tab_connectivity.py   # 多面体顶点/棱/面共享连通网络 (CS/ES/FS)
+│   ├── tab_order_evolution.py# 逐帧 q4/q6 演化时序（依赖 trajectory 通道）
+│   ├── tab_frame_evolution.py# 逐帧 RDF 配位数 / Voronoi 体积与拓扑占比
+│   ├── trajectory.py         # 轨迹数据通道：XYZ 帧 + 晶格的逐帧惰性访问
+│   ├── compute_worker.py     # 通用后台计算 worker（纯函数 + result/error 信号）
 │   └── utils.py              # 内置 POSCAR/CIF/XYZ 结构读写引擎
 │
 ├── Chgcartools/              # 【独立工具 3】电荷/静电势平面平均、功函数、差分电荷与多边形切面分析
@@ -48,7 +54,7 @@ CompPost/
 │   ├── view.py               # 1D 剖面与 2D 晶胞切片交互工作区
 │   ├── worker.py             # 异步大文件读取与三端差分计算后台线程
 │   ├── core.py               # 非正交投影几何积分、宏观滑动平均滤波与任意米勒晶面插值引擎
-│   └── requirements.txt      # 依赖规范
+│   └── requirements.md       # 依赖说明（统一指向根目录 pyproject.toml）
 │
 ├── BVELtools/                # 【独立工具 4】BVEL 软键价势能面与离子迁移通道配置套件
 │   ├── main.py               # 独立启动桌面应用
@@ -392,3 +398,21 @@ python PolyStraintools/main.py
 # 启动视窗风格管理套件
 python Settingstools/main.py
 ```
+
+### 3. 运行回归测试 (Regression Tests)
+
+依赖与测试配置统一在根目录 `pyproject.toml`。首次运行前安装测试依赖：
+
+```bash
+pip install -e ".[test]"
+```
+
+在项目根目录执行：
+
+```bash
+python -m pytest
+```
+
+测试为无头运行（Qt 使用 `offscreen` 平台、matplotlib 使用 `Agg`），无需图形界面。
+覆盖范围包括 PBC 轨迹展开、Steinhardt 序参量（含旋转不变性）、平面平均总电子数守恒、
+能带矩/带隙、以及 GUI 渲染路径的崩溃与警告类回归。

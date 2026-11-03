@@ -3,6 +3,8 @@ import matplotlib
 import mpl_toolkits.mplot3d  
 import matplotlib.colors as mcolors
 
+from AIMDtools.physics import migration_barrier_1d
+
 try:
     from scipy.ndimage import gaussian_filter
     from scipy.stats import gaussian_kde
@@ -14,18 +16,18 @@ class AIMDPlotter:
     @staticmethod
     def plot_haven_comparison(fig, ax, time_ps, msd_tracer, msd_col, fit_tracer, fit_col, hr, elem_name):
         ax.plot(time_ps, msd_tracer, color='#111827', lw=1.8, label=f'Tracer MSD ({elem_name}*)')
-        ax.plot(time_ps, msd_col, color='#0284c7', lw=1.8, label=r'Collective MSD (\(\sigma\))')
+        ax.plot(time_ps, msd_col, color='#0284c7', lw=1.8, label='Collective MSD (σ)')
         if len(fit_tracer) == len(time_ps):
             ax.plot(time_ps, fit_tracer, color='#111827', ls='--', lw=1.2, label='Fit Tracer')
             ax.plot(time_ps, fit_col, color='#0284c7', ls='--', lw=1.2, label='Fit Collective')
             
         mechanism = "Knock-on / Correlated" if hr < 0.85 else ("Anti-correlated" if hr > 1.15 else "Independent Hopping")
-        info_box = f"Haven Ratio \(H_R\): {hr:.3f}\nMechanism: {mechanism}"
+        info_box = f"Haven Ratio H_R: {hr:.3f}\nMechanism: {mechanism}"
         ax.text(0.04, 0.82, info_box, transform=ax.transAxes, fontsize=8.5, fontweight='bold',
                 bbox=dict(facecolor='white', alpha=0.9, edgecolor='#0284c7', boxstyle='round,pad=0.4'))
-        ax.set_title(r"Tracer (\(D^*\)) vs Collective (\(D_\sigma\)) Transport Dynamics")
+        ax.set_title("Tracer (D*) vs Collective (D_σ) Transport Dynamics")
         ax.set_xlabel("Time (ps)")
-        ax.set_ylabel(r"MSD (\(\mathrm{\AA}^2\))")
+        ax.set_ylabel("MSD (Å²)")
         ax.grid(True, linestyle='--', alpha=0.5)
         ax.legend(loc='lower right', fontsize=8)
 
@@ -35,7 +37,7 @@ class AIMDPlotter:
         ax.axhline(0, color='gray', linestyle='--', lw=1.0, alpha=0.7)
         ax.set_title("Velocity Autocorrelation Function (VACF)")
         ax.set_xlabel("Correlation Lag Time (ps)")
-        ax.set_ylabel(r"Normalized \(C_v(t) / C_v(0)\)")
+        ax.set_ylabel("Normalized C_v(t) / C_v(0)")
         ax.set_xlim(0, max(0.5, time_vacf_ps[-1]))
         ax.set_ylim(min(-0.5, np.min(vacf_curve) - 0.1), 1.05)
         ax.grid(True, linestyle='--', alpha=0.5)
@@ -46,7 +48,7 @@ class AIMDPlotter:
         ax.plot(freq_cm, vdos_curve, color='#e64980', lw=1.8, label=f'{elem_name} Phonon VDOS')
         ax.fill_between(freq_cm, 0, vdos_curve, color='#e64980', alpha=0.25)
         ax.set_title("Vibrational Density of States (VDOS / Phonon Spectrum)")
-        ax.set_xlabel(r"Wavenumber \(\nu\) (cm\(^{-1}\))")
+        ax.set_xlabel("Wavenumber ν (cm⁻¹)")
         ax.set_ylabel("VDOS (arb. units)")
         cutoff_idx = np.where(vdos_curve > np.max(vdos_curve) * 0.05)[0]
         max_f = freq_cm[cutoff_idx[-1]] if len(cutoff_idx) > 0 else 1200
@@ -141,8 +143,12 @@ class AIMDPlotter:
             ax.text(bar.get_x() + bar.get_width()/2., h + 0.005, f"{h:.2f} ps", 
                     ha='center', va='bottom', fontsize=8, fontweight='bold')
 
-        ax.set_title("Coordination Cage Residence Lifetimes ⟨τ⟩", fontsize=10, fontweight='bold')
+        # 用 ASCII 尖括号代替 U+27E8/U+27E9：Times New Roman 等常见字体缺该字形，
+        # 会触发 "Glyph 10216 missing" 警告并在图上渲染成方块。
+        ax.set_title("Coordination Cage Residence Lifetimes <τ>", fontsize=10, fontweight='bold')
         ax.set_ylabel("Mean Lifetime (ps)", fontsize=8.5)
+        # 先固定刻度位置再设标签，否则 set_xticklabels 会警告 "not a fixed number of ticks"
+        ax.set_xticks(range(len(names)))
         ax.set_xticklabels(names, rotation=30, ha='right', fontsize=8.5)
         ax.grid(True, linestyle=':', alpha=0.6, axis='y')
 
@@ -176,7 +182,7 @@ class AIMDPlotter:
         sort_idx = np.argsort(c)[::-1]
         sc = ax.scatter(x[sort_idx], y[sort_idx], c=c[sort_idx], cmap='jet', alpha=0.9, edgecolor='none')
         cb = fig.colorbar(sc, ax=ax)
-        cb.set_label(r"Relative Energy \(\Delta E\) (eV)")
+        cb.set_label("Relative Energy ΔE (eV)")
         ax.set_xlabel(xlab)
         ax.set_ylabel(ylab)
 
@@ -202,7 +208,7 @@ class AIMDPlotter:
         c = ax.contourf(X, Y, G, levels=25, cmap='jet', alpha=0.85)
         ax.contour(X, Y, G, levels=25, colors='k', linewidths=0.4, alpha=0.6)
         cb = fig.colorbar(c, ax=ax)
-        cb.set_label(r"Free Energy \(\Delta G\) (eV)")
+        cb.set_label("Free Energy ΔG (eV)")
         ax.set_xlabel(xlab)
         ax.set_ylabel(ylab)
 
@@ -229,7 +235,7 @@ class AIMDPlotter:
         X, Y = np.meshgrid((xedges[:-1] + xedges[1:]) / 2, (yedges[:-1] + yedges[1:]) / 2)
         contours = ax3d.contour(X, Y, G, levels=80, cmap='jet', linewidths=1.5, alpha=1.0)            
         cb = fig.colorbar(contours, ax=ax3d, pad=0.1)
-        cb.set_label(r"Free Energy \(\Delta G\) (eV)")
+        cb.set_label("Free Energy ΔG (eV)")
         ax3d.set_xlabel(xlab); ax3d.set_ylabel(ylab); ax3d.set_zlabel("Free Energy (eV)")
         ax3d.xaxis.set_pane_color((1.0, 1.0, 1.0, 0.0)); ax3d.yaxis.set_pane_color((1.0, 1.0, 1.0, 0.0)); ax3d.zaxis.set_pane_color((1.0, 1.0, 1.0, 0.0))
         ax3d.view_init(elev=35, azim=45) 
@@ -269,7 +275,7 @@ class AIMDPlotter:
         ax3d.contourf(X, Y, G_contour, zdir='y', offset=off_y, cmap='jet', alpha=0.8, levels=20)
         ax3d.set_xlim(off_x, xmax); ax3d.set_ylim(ymin, off_y); ax3d.set_zlim(off_z, zmax)
         cb = fig.colorbar(c_z, ax=ax3d, pad=0.1)
-        cb.set_label(r"Free Energy \(\Delta G\) (eV)")
+        cb.set_label("Free Energy ΔG (eV)")
         ax3d.set_xlabel(xlab); ax3d.set_ylabel(ylab); ax3d.set_zlabel("Free Energy (eV)")
         ax3d.xaxis.set_pane_color((1.0, 1.0, 1.0, 0.0)); ax3d.yaxis.set_pane_color((1.0, 1.0, 1.0, 0.0)); ax3d.zaxis.set_pane_color((1.0, 1.0, 1.0, 0.0))
         ax3d.view_init(elev=30, azim=-50) 
@@ -309,7 +315,7 @@ class AIMDPlotter:
         ax3d.contour(X, Y, G_contour, zdir='y', offset=off_y, cmap='jet', levels=20, linewidths=1.2)
         ax3d.set_xlim(off_x, xmax); ax3d.set_ylim(ymin, off_y); ax3d.set_zlim(off_z, zmax)
         cb = fig.colorbar(surf, ax=ax3d, pad=0.1)
-        cb.set_label(r"Free Energy \(\Delta G\) (eV)")
+        cb.set_label("Free Energy ΔG (eV)")
         ax3d.set_xlabel(xlab); ax3d.set_ylabel(ylab); ax3d.set_zlabel("Free Energy (eV)")
         ax3d.xaxis.set_pane_color((1.0, 1.0, 1.0, 0.0)); ax3d.yaxis.set_pane_color((1.0, 1.0, 1.0, 0.0)); ax3d.zaxis.set_pane_color((1.0, 1.0, 1.0, 0.0))
         ax3d.view_init(elev=30, azim=-50)
@@ -326,4 +332,18 @@ class AIMDPlotter:
         x_line = np.linspace(np.min(x), np.max(x), 200)
         line_g = -8.617e-5 * T * np.log(np.clip(kde(x_line), 1e-12, None) / np.max(raw_dens))
         ax.plot(x_line, line_g, '-', linewidth=2.5, color='#cc0000', zorder=2, label='KDE Fit Trend')
-        ax.set_xlabel(xlab); ax.set_ylabel(r"Free Energy \(\Delta G\) (eV)"); ax.grid(True); ax.legend(loc='upper right')
+
+        # 从自由能曲线直接标注迁移能垒 ΔG‡ = max - min
+        dg_barrier, saddle_idx = migration_barrier_1d(line_g)
+        if dg_barrier > 0 and 0 <= saddle_idx < len(x_line):
+            ax.annotate(
+                f"ΔG‡ ≈ {dg_barrier:.2f} eV",
+                xy=(x_line[saddle_idx], line_g[saddle_idx]),
+                xytext=(0.55, 0.72), textcoords='axes fraction',
+                fontsize=9, fontweight='bold', color='#0f172a',
+                bbox=dict(facecolor='white', alpha=0.85, edgecolor='#0f172a', boxstyle='round,pad=0.3'),
+                arrowprops=dict(arrowstyle='->', color='#0f172a', lw=1.0),
+                zorder=5,
+            )
+
+        ax.set_xlabel(xlab); ax.set_ylabel("Free Energy ΔG (eV)"); ax.grid(True); ax.legend(loc='upper right')

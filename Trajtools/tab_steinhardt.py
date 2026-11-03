@@ -14,10 +14,36 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import ScalarFormatter
 
 try:
-    from scipy.special import sph_harm
-    HAS_SCIPY = True
+    # SciPy >= 1.15：sph_harm_y(n, m, theta, phi)，theta=极角, phi=方位角（与物理记号一致）
+    from scipy.special import sph_harm_y as _sph_harm_y
+    _SPH_MODE = "y"
 except ImportError:
-    HAS_SCIPY = False
+    _sph_harm_y = None
+    try:
+        # SciPy < 1.15（现已 deprecated）：sph_harm(m, n, theta, phi)
+        # 注意其约定为 theta=方位角, phi=极角，与物理记号相反。
+        from scipy.special import sph_harm as _sph_harm_legacy
+        _SPH_MODE = "legacy"
+    except ImportError:
+        _sph_harm_legacy = None
+        _SPH_MODE = None
+
+HAS_SCIPY = _SPH_MODE is not None
+
+
+def _spherical_harmonic(m, l, theta, phi):
+    """返回 Y_lm(theta, phi)，其中 ``theta`` 为极角(0..π)、``phi`` 为方位角(0..2π)。
+
+    两个 SciPy API 的参数约定**不同**，混用会破坏 q_l 的旋转不变性：
+
+    * ``sph_harm_y(n, m, theta, phi)``  —— theta=polar, phi=azimuthal
+    * ``sph_harm(m, n, theta, phi)``    —— theta=**azimuthal**, phi=**polar**（相反！）
+
+    因此旧 API 必须以 ``(m, l, phi, theta)`` 的顺序调用。
+    """
+    if _SPH_MODE == "y":
+        return _sph_harm_y(l, m, theta, phi)
+    return _sph_harm_legacy(m, l, phi, theta)
 
 def compute_local_steinhardt(coords, elements, cell, center_indices, ligand_filter="All", r_max=3.5, l_list=(4, 6)):
     """针对配位阴离子壳层严格计算 Steinhardt 取向序参量 q_l"""
@@ -62,9 +88,7 @@ def compute_local_steinhardt(coords, elements, cell, center_indices, ligand_filt
         for l in l_list:
             q_m_sum = 0.0
             for m in range(-l, l + 1):
-                # scipy.special.sph_harm(m, n, theta, phi)：theta 为极角(自 +z 轴的余纬角), phi 为方位角。
-                # 原代码把 (phi, theta) 写反，会导致所有 Y_lm 及 q4/q6 结果错误。
-                y_lm = sph_harm(m, l, theta, phi)
+                y_lm = _spherical_harmonic(m, l, theta, phi)
                 q_lm_bar = np.mean(y_lm)
                 q_m_sum += np.abs(q_lm_bar)**2
             q_l = np.sqrt((4.0 * np.pi / (2 * l + 1)) * q_m_sum)

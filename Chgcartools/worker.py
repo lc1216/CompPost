@@ -1,10 +1,8 @@
-from PyQt6.QtCore import QThread, pyqtSignal
+from comppost_core.worker import ComputeWorker
 from Chgcartools.core import ChgcarParser
 
-class ChgcarLoadWorker(QThread):
-    finished = pyqtSignal(dict)
-    error = pyqtSignal(str)
-    progress = pyqtSignal(str)
+
+class ChgcarLoadWorker(ComputeWorker):
 
     def __init__(self, mode, paths):
         super().__init__()
@@ -40,6 +38,6 @@ class ChgcarLoadWorker(QThread):
                     'diff_grid': None,
                     'is_locpot': False
                 }
-            self.finished.emit(res)
+            self.result.emit(res)
         except Exception as e:
             self.error.emit(str(e))

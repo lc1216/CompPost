@@ -20,12 +20,27 @@ except ImportError:
 
 COMMON_ANIONS = {'O', 'S', 'Se', 'F', 'Cl', 'Br', 'I', 'N'}
 
+from Trajtools.compute_worker import FunctionWorker
+
+
 class Tab4_Strain(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.cell, self.elements, self.coords, self.atom_labels = None, None, None, None
         self.poly_data = []
+        self._worker = None
+        self._strain_context = ("", "")
         self.init_ui()
+
+    def closeEvent(self, event):
+        """关闭时终止仍在运行的凸包计算线程。"""
+        w = getattr(self, '_worker', None)
+        if w is not None and w.isRunning():
+            w.requestInterruption()
+            w.wait(3000)
+            w.deleteLater()
+            self._worker = None
+        super().closeEvent(event)
 
     def init_ui(self):
         lay_tab = QHBoxLayout(self)
@@ -144,36 +159,54 @@ class Tab4_Strain(QWidget):
         if self.coords is None or not HAS_HULL:
             if not HAS_HULL: QMessageBox.critical(self, "Error", "Scipy is required to solve Convex Hull volumes.")
             return
-            
+
         c_elem = self.cb_center.currentText()
         l_filter = self.cb_ligand.currentText()
         r_min = self.spin_rmin.value()
         r_max = self.spin_cutoff.value()
-        
+
         center_indices = np.where(self.elements == c_elem)[0]
         if len(center_indices) == 0: return
 
-        inv_cell = np.linalg.inv(self.cell)
-        self.poly_data = []
-        volumes, areas, sphericities = [], [], []
+        # 快照参数后交给后台线程：工作线程不得读取任何 Qt 控件
+        coords, elements, cell = self.coords, self.elements, self.cell
+        atom_labels = self.atom_labels
+        self._strain_context = (c_elem, l_filter)
+
+        self.btn_calc.setEnabled(False)
+        self.btn_calc.setText("⏳ Solving Polyhedral Shape ...")
+        self._worker = FunctionWorker(
+            lambda: self._compute_strain(coords, elements, cell, atom_labels,
+                                         center_indices, l_filter, r_min, r_max),
+            parent=self,
+        )
+        self._worker.result.connect(self._on_strain_computed)
+        self._worker.error.connect(self._on_strain_error)
+        self._worker.start()
+
+    @staticmethod
+    def _compute_strain(coords, elements, cell, atom_labels, center_indices, l_filter, r_min, r_max):
+        """纯计算：逐中心原子构建凸包，求体积、表面积与球形度。不访问 Qt 控件。"""
+        inv_cell = np.linalg.inv(cell)
+        poly_data = []
 
         for c_idx in center_indices:
-            c_label = self.atom_labels[c_idx]
-            c_pos = self.coords[c_idx]
+            c_label = atom_labels[c_idx]
+            c_pos = coords[c_idx]
             c_frac = c_pos @ inv_cell
-            
+
             cluster_pts = []
-            for j in range(len(self.elements)):
+            for j in range(len(elements)):
                 if j == c_idx: continue
-                if l_filter != "All Elements" and self.elements[j] != l_filter: continue
-                
-                delta_f = (self.coords[j] @ inv_cell) - c_frac
+                if l_filter != "All Elements" and elements[j] != l_filter: continue
+
+                delta_f = (coords[j] @ inv_cell) - c_frac
                 delta_f -= np.round(delta_f)
-                cart_vec = delta_f @ self.cell
+                cart_vec = delta_f @ cell
                 dist = np.linalg.norm(cart_vec)
                 if r_min <= dist <= r_max:
                     cluster_pts.append(c_pos + cart_vec)
-                    
+
             cn = len(cluster_pts)
             if cn >= 4:
                 try:
@@ -182,9 +215,28 @@ class Tab4_Strain(QWidget):
                     area = hull.area
                     # 球形度 (Sphericity)
                     sphericity = (np.pi**(1/3)) * ((6.0 * vol)**(2/3)) / area if area > 1e-4 else 0.0
-                    self.poly_data.append((c_label, cn, vol, area, sphericity))
-                    volumes.append(vol); areas.append(area); sphericities.append(sphericity)
-                except Exception: pass
+                    poly_data.append((c_label, cn, vol, area, sphericity))
+                except Exception:
+                    pass
+
+        return {"poly_data": poly_data}
+
+    def _reset_strain_button(self):
+        self.btn_calc.setEnabled(True)
+        self.btn_calc.setText("⚡ Solve Polyhedral Volumes & Shapes")
+
+    def _on_strain_error(self, msg):
+        self._reset_strain_button()
+        QMessageBox.critical(self, "Polyhedral Error", msg)
+
+    def _on_strain_computed(self, payload):
+        self._reset_strain_button()
+        self.poly_data = payload["poly_data"] if payload else []
+        c_elem, l_filter = self._strain_context
+
+        volumes = [p[2] for p in self.poly_data]
+        areas = [p[3] for p in self.poly_data]
+        sphericities = [p[4] for p in self.poly_data]
 
         self.table.setRowCount(len(self.poly_data))
         for r, (lbl, cn, v, a, s) in enumerate(self.poly_data):
@@ -204,7 +256,7 @@ class Tab4_Strain(QWidget):
             v_std = np.std(v_arr)
             s_mean = np.mean(sphericities)
             a_mean = np.mean(areas)
-            
+
             self.lbl_metrics.setText(
                 f"Mean Volume  : {v_mean:.4f} Å³\n"
                 f"Vol. Dispersion : ±{v_std:.4f} Å³\n"
@@ -214,12 +266,11 @@ class Tab4_Strain(QWidget):
             )
 
             self._style_ax(ax, f"Polyhedral Volume Distribution ({c_elem} Sites | Ligand: {l_filter})", "Volume (Å³)", "Frequency Count")
-            
-            # 🌟 核心防假死与消除科学计数法伪影逻辑：
+
+            # 核心防假死与消除科学计数法伪影逻辑：
             # 如果极差极小（对称晶格同态原子），主动扩展 X 轴边界，让它以常规浮点数展示出明确的单峰
             v_span = np.max(v_arr) - np.min(v_arr)
             if v_span < 0.05:
-                # 设定一个在物理上有意义的小区间 (例如均值 ± 0.3 Å³)
                 margin = max(0.2, v_mean * 0.05)
                 bins = np.linspace(v_mean - margin, v_mean + margin, 15)
                 ax.hist(v_arr, bins=bins, color='#8b5cf6', edgecolor='black', alpha=0.75, rwidth=0.85)
@@ -231,9 +282,8 @@ class Tab4_Strain(QWidget):
             ax.axvline(v_mean, color='#dc2626', ls='--', lw=1.8, label=f'Mean: {v_mean:.3f} Å³')
             ax.legend(loc='upper right', fontsize=8.5)
 
-            # 彻底关闭 X 轴与 Y 轴的浮点科学计数法偏移 (去除例如 +3.822e1 等伪影)
-            x_formatter = ScalarFormatter(useOffset=False)
-            ax.xaxis.set_major_formatter(x_formatter)
+            # 彻底关闭 X 轴与 Y 轴的浮点科学计数法偏移
+            ax.xaxis.set_major_formatter(ScalarFormatter(useOffset=False))
             ax.yaxis.set_major_formatter(ScalarFormatter(useOffset=False))
 
         self.fig.tight_layout()

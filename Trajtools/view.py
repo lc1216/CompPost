@@ -17,6 +17,9 @@ from Trajtools.tab_extract import Tab3_Extract
 from Trajtools.tab_voronoi import Tab5_Voronoi
 from Trajtools.tab_steinhardt import Tab_Steinhardt
 from Trajtools.tab_connectivity import Tab_Connectivity
+from Trajtools.tab_order_evolution import Tab_OrderEvolution
+from Trajtools.tab_frame_evolution import Tab_FrameEvolution
+from Trajtools.trajectory import build_trajectory
 
 class NeighborStatsDialog(QDialog):
     def __init__(self, parent, poscar_lines=None):
@@ -47,6 +50,8 @@ class NeighborStatsDialog(QDialog):
         self.tab_steinhardt = Tab_Steinhardt()
         self.tab_connectivity = Tab_Connectivity()
         self.tab_extract = Tab3_Extract()
+        self.tab_evolution = Tab_OrderEvolution()
+        self.tab_frame_evolution = Tab_FrameEvolution()
         
         self.tabs.addTab(self.tab_rdf, "📊 Single & Pair RDF")
         self.tabs.addTab(self.tab_coord, "📐 Coordination & Pair Analysis")
@@ -55,6 +60,8 @@ class NeighborStatsDialog(QDialog):
         self.tabs.addTab(self.tab_steinhardt, "🔮 Steinhardt Order (q4, q6) Phase")
         self.tabs.addTab(self.tab_connectivity, "🔗 Polyhedral Connectivity (CS/ES/FS)")
         self.tabs.addTab(self.tab_extract, "✂️ Cluster Extraction Hub")
+        self.tabs.addTab(self.tab_evolution, "📈 Order Evolution (q4/q6 vs Frame)")
+        self.tabs.addTab(self.tab_frame_evolution, "📉 RDF/Voronoi Evolution")
         main_layout.addWidget(self.tabs)
 
         if self.poscar_lines:
@@ -97,6 +104,13 @@ class NeighborStatsDialog(QDialog):
             self.tab_connectivity.update_data(self.cell, self.elements, self.coords, self.atom_labels)
             self.tab_extract.update_data(self.cell, self.elements, self.coords, self.atom_labels)
             self.lbl_status.setText(f"Source: {source_name} ({len(self.elements)} atoms)")
+
+    def set_trajectory(self, trajectory):
+        """把轨迹通道转发给需要逐帧演化的 tab。"""
+        if hasattr(self, 'tab_evolution'):
+            self.tab_evolution.set_trajectory(trajectory)
+        if hasattr(self, 'tab_frame_evolution'):
+            self.tab_frame_evolution.set_trajectory(trajectory)
 
 class TrajExtractWidget(QWidget):
     def __init__(self, parent_widget=None):
@@ -290,4 +304,16 @@ class TrajExtractWidget(QWidget):
 
     def open_stats(self):
         dlg = NeighborStatsDialog(self, self.data.get('M2_ExportPOSCAR'))
+        # 打通轨迹通道：让逐帧演化类 tab（q4/q6 vs frame）能取到完整轨迹
+        try:
+            traj = build_trajectory(
+                self.data.get('M2_RawXYZ', []),
+                self.data.get('M2_XYZHeaders', []),
+                self.data.get('M2_XYZSteps', []),
+                self.data.get('M2_CELLSteps', []),
+                self.data.get('M2_CELLData', []),
+            )
+            dlg.set_trajectory(traj)
+        except Exception:
+            dlg.set_trajectory(None)
         dlg.exec()

@@ -1,11 +1,10 @@
 import numpy as np
 from scipy.spatial.distance import cdist
-from PyQt6.QtCore import QThread, pyqtSignal
 
-class AIMDCalcWorker(QThread):
-    finished = pyqtSignal(dict)
-    error = pyqtSignal(str)
-    progress = pyqtSignal(str)
+from comppost_core.worker import ComputeWorker
+
+
+class AIMDCalcWorker(ComputeWorker):
 
     def __init__(self, p):
         super().__init__()
@@ -348,7 +347,12 @@ class AIMDCalcWorker(QThread):
                 pc1_full = np.zeros(numFrames)
                 pc2_full = np.zeros(numFrames)
 
+            # 供 Nernst–Einstein 电导率换算使用：可动离子数与初始晶胞体积
+            N_mobile = N_tgt
+            volume_A3 = float(abs(np.linalg.det(L0)))
+
             result = {
+                'N_mobile': N_mobile, 'volume_A3': volume_A3,
                 'time_ps_full': time_ps_full, 'msd_full': msd_full, 'rmsd_full': rmsd_full, 
                 'rmsf_full': rmsf_full, 'rmsf_a_full': rmsf_a_full, 'rmsf_b_full': rmsf_b_full, 'rmsf_c_full': rmsf_c_full,
                 'msd_a_full': msd_a_full, 'msd_b_full': msd_b_full, 'msd_c_full': msd_c_full,
@@ -386,6 +390,6 @@ class AIMDCalcWorker(QThread):
                 result['energies_trunc'] = e_rel_full[idx_range]
                 
             self.progress.emit("✅ 动力学与拓扑配位分析完毕！")
-            self.finished.emit(result)
+            self.result.emit(result)
         except Exception as e:
             self.error.emit(f"分析失败: {str(e)}")
