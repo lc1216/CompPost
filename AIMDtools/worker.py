@@ -2,7 +2,11 @@ import numpy as np
 from scipy.spatial.distance import cdist
 
 from comppost_core.worker import ComputeWorker
-from AIMDtools.physics import relative_displacement, resolve_origin_index
+from AIMDtools.physics import (
+    relative_displacement,
+    resolve_origin_index,
+    trim_full_series,
+)
 
 
 class AIMDCalcWorker(ComputeWorker):
@@ -397,6 +401,13 @@ class AIMDCalcWorker(ComputeWorker):
                 result['energies_full'] = e_rel_full
                 result['energies_trunc'] = e_rel_full[idx_range]
                 
+            # 记录原始总帧数：裁剪后 time_ps_full 会变短，但 Start/End 仍按原始帧编号
+            result['num_frames_total'] = int(numFrames)
+            result['origin_idx'] = int(origin_idx)
+
+            # 勾选「以 Start Frame 为起点」时，起点之前的区间不再绘制
+            trim_full_series(result, origin_idx)
+
             self.progress.emit("✅ 动力学与拓扑配位分析完毕！")
             self.result.emit(result)
         except Exception as e:

@@ -67,6 +67,37 @@ def sigma_isotropic(D_tensor_cm2_s, n_m3, z=1, T=300.0):
     return float(np.trace(tensor) / 3.0)
 
 
+#: 与时间轴逐帧对齐的 "全量" 序列键名。
+#: 裁剪时必须整体处理，否则会与 ``time_ps_full`` 错位。
+PER_FRAME_FULL_KEYS = (
+    "time_ps_full",
+    "msd_full", "msd_a_full", "msd_b_full", "msd_c_full", "msd_col_full",
+    "rmsd_full", "rmsd_a_full", "rmsd_b_full", "rmsd_c_full",
+    "rg_full", "rgx_full", "rgy_full", "rgz_full",
+    "pc1_full", "pc2_full",
+    "energies_full",
+)
+
+
+def trim_full_series(payload, origin_index):
+    """把逐帧的 ``*_full`` 序列裁到 ``origin_index`` 之后（原地修改并返回）。
+
+    用于「以 Start Frame 为起点」选项：勾选后起点之前的区间不再绘制。
+    每原子的量（``rmsf_*``，形状为 ``(n_atoms,)``）不在 :data:`PER_FRAME_FULL_KEYS`
+    中，因此保持原样。
+
+    ``origin_index <= 0`` 时不做任何改动（保持历史行为）。
+    """
+    idx = int(origin_index)
+    if idx <= 0:
+        return payload
+    cut = slice(idx, None)
+    for key in PER_FRAME_FULL_KEYS:
+        if key in payload:
+            payload[key] = payload[key][cut]
+    return payload
+
+
 def migration_barrier_1d(free_energy):
     """从一维自由能曲线提取迁移能垒。
 

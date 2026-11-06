@@ -8,10 +8,12 @@ from AIMDtools.physics import (
     migration_barrier_1d,
     nernst_einstein_sigma,
     number_density,
+    PER_FRAME_FULL_KEYS,
     relative_displacement,
     resolve_origin_index,
     sigma_isotropic,
     sigma_tensor,
+    trim_full_series,
 )
 
 
@@ -163,3 +165,46 @@ def test_msd_origin_zero_preserves_legacy_behaviour():
     assert msd[0] == 0.0
     legacy = np.mean(np.sum((coords - coords[0:1]) ** 2, axis=2), axis=1)
     assert np.allclose(msd, legacy)
+
+
+# ---------------------------------------------------------------------------
+# 勾选起点后，起点之前的区间不再绘制
+# ---------------------------------------------------------------------------
+def test_trim_full_series_cuts_every_per_frame_array():
+    n = 10
+    payload = {key: np.arange(n, dtype=float) for key in PER_FRAME_FULL_KEYS}
+    payload["rmsf_full"] = np.arange(3, dtype=float)   # 每原子量，不应被裁
+
+    out = trim_full_series(payload, 4)
+
+    for key in PER_FRAME_FULL_KEYS:
+        assert len(out[key]) == n - 4, key
+        assert out[key][0] == 4, key
+    assert len(out["rmsf_full"]) == 3
+
+
+def test_trim_full_series_is_noop_at_origin_zero():
+    payload = {key: np.arange(5, dtype=float) for key in PER_FRAME_FULL_KEYS}
+    out = trim_full_series(payload, 0)
+    for key in PER_FRAME_FULL_KEYS:
+        assert len(out[key]) == 5, key
+
+
+def test_trim_full_series_keeps_time_axis_aligned():
+    n = 8
+    payload = {
+        "time_ps_full": np.arange(n, dtype=float),
+        "msd_full": np.arange(n, dtype=float) ** 2,
+        "rmsd_full": np.sqrt(np.arange(n, dtype=float)),
+    }
+    out = trim_full_series(payload, 3)
+
+    assert out["time_ps_full"][0] == 3.0
+    assert out["msd_full"][0] == 9.0
+    assert len(out["time_ps_full"]) == len(out["msd_full"]) == len(out["rmsd_full"]) == n - 3
+
+
+def test_trim_full_series_ignores_missing_keys():
+    payload = {"time_ps_full": np.arange(6, dtype=float)}
+    out = trim_full_series(payload, 2)
+    assert len(out["time_ps_full"]) == 4

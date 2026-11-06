@@ -177,6 +177,10 @@ class AIMDResult(_Payload):
     N_mobile: int
     volume_A3: float
 
+    # 原始总帧数与位移参考原点（*_full 序列可能已被裁到原点之后）
+    num_frames_total: int
+    origin_idx: int
+
     D_tensor: Any
     eig_vals: Any
     eig_vecs: Any

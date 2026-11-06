@@ -346,7 +346,9 @@ class AIMDMainWidget(QWidget):
         self.btn_calc.setEnabled(True)
         self.plot_data = result
         self.plot_data['hasOut'] = bool(self.out_steps)
-        total_frames = len(result['time_ps_full'])
+        # 勾选「以 Start Frame 为原点」时 *_full 序列已裁到起点之后，
+        # 但 Start/End 仍使用原始帧编号，故优先取原始总帧数。
+        total_frames = int(result.get('num_frames_total', len(result['time_ps_full'])))
         start_val = self.spin_start.value()
         end_val = self.spin_end.value()
         if end_val <= 0 or end_val > total_frames: end_val = total_frames
