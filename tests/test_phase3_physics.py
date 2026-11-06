@@ -8,6 +8,8 @@ from AIMDtools.physics import (
     migration_barrier_1d,
     nernst_einstein_sigma,
     number_density,
+    relative_displacement,
+    resolve_origin_index,
     sigma_isotropic,
     sigma_tensor,
 )
@@ -78,3 +80,86 @@ def test_migration_barrier_from_profile():
 def test_migration_barrier_empty_profile():
     dG, saddle = migration_barrier_1d([])
     assert dG == 0.0 and saddle == -1
+
+
+# ---------------------------------------------------------------------------
+# 位移参考原点："以 Start Frame 为起点" 选项
+# ---------------------------------------------------------------------------
+def test_resolve_origin_index_disabled_keeps_frame_zero():
+    assert resolve_origin_index(400, 1000, False) == 0
+
+
+def test_resolve_origin_index_uses_start_frame():
+    # 界面上 Start Frame 是 1-based -> 内部下标 400-1
+    assert resolve_origin_index(400, 1000, True) == 399
+    assert resolve_origin_index(1, 1000, True) == 0
+
+
+def test_resolve_origin_index_is_clamped():
+    assert resolve_origin_index(0, 1000, True) == 0
+    assert resolve_origin_index(99999, 1000, True) == 999
+
+
+def test_resolve_origin_index_rejects_empty_trajectory():
+    with pytest.raises(ValueError):
+        resolve_origin_index(10, 0, True)
+
+
+def test_relative_displacement_is_zero_at_origin():
+    rng = np.random.default_rng(0)
+    coords = np.cumsum(rng.normal(0, 0.1, size=(50, 3, 3)), axis=0)
+
+    disp = relative_displacement(coords, 7)
+    assert np.allclose(disp[7], 0.0)
+    assert np.allclose(disp[20], coords[20] - coords[7])
+
+
+def test_relative_displacement_default_origin_is_first_frame():
+    rng = np.random.default_rng(1)
+    coords = np.cumsum(rng.normal(0, 0.1, size=(20, 2, 3)), axis=0)
+    assert np.allclose(relative_displacement(coords), coords - coords[0:1])
+
+
+def test_relative_displacement_validates_input():
+    with pytest.raises(ValueError):
+        relative_displacement(np.zeros((5, 3)), 0)          # 维度不对
+    with pytest.raises(ValueError):
+        relative_displacement(np.zeros((5, 2, 3)), 5)       # 越界
+
+
+def test_msd_and_rmsd_vanish_at_selected_start_frame():
+    """勾选起点后，截取窗口的第一个点必须是 MSD=0 / RMSD=0。"""
+    rng = np.random.default_rng(2)
+    coords = np.cumsum(rng.normal(0, 0.05, size=(600, 4, 3)), axis=0)
+    start_frame = 400
+
+    origin = resolve_origin_index(start_frame, len(coords), True)
+    disp = relative_displacement(coords, origin)
+    msd = np.mean(np.sum(disp ** 2, axis=2), axis=1)
+    rmsd = np.sqrt(np.maximum(0.0, msd))
+
+    assert origin == 399
+    assert msd[origin] == 0.0
+    assert rmsd[origin] == 0.0
+
+    # 与 worker 的 idx_range 一致：截取窗口首点同样为 0
+    idx_range = slice(max(0, start_frame - 1), len(coords))
+    assert msd[idx_range][0] == 0.0
+    assert rmsd[idx_range][0] == 0.0
+
+    # 窗口内确有增长（不是整条为 0）
+    assert msd[idx_range][-1] > 0.0
+
+
+def test_msd_origin_zero_preserves_legacy_behaviour():
+    rng = np.random.default_rng(3)
+    coords = np.cumsum(rng.normal(0, 0.05, size=(100, 3, 3)), axis=0)
+
+    origin = resolve_origin_index(400, len(coords), False)
+    disp = relative_displacement(coords, origin)
+    msd = np.mean(np.sum(disp ** 2, axis=2), axis=1)
+
+    assert origin == 0
+    assert msd[0] == 0.0
+    legacy = np.mean(np.sum((coords - coords[0:1]) ** 2, axis=2), axis=1)
+    assert np.allclose(msd, legacy)

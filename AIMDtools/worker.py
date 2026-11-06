@@ -2,6 +2,7 @@ import numpy as np
 from scipy.spatial.distance import cdist
 
 from comppost_core.worker import ComputeWorker
+from AIMDtools.physics import relative_displacement, resolve_origin_index
 
 
 class AIMDCalcWorker(ComputeWorker):
@@ -93,8 +94,20 @@ class AIMDCalcWorker(ComputeWorker):
             ub = vb / np.linalg.norm(vb)
             uc = vc / np.linalg.norm(vc)
 
+            # 平衡分析截取（提前解析：起点选项需要 start_f）
+            start_f = max(0, self.p['startFrame'] - 1)
+            end_f = self.p['endFrame']
+            idx_range = slice(start_f, end_f)
+
+            # 位移参考原点：勾选后以 Start Frame 的结构为基准，使该帧处
+            # MSD / RMSD 恒为 0；未勾选时沿用历史行为，始终以第 0 帧为原点。
+            origin_idx = resolve_origin_index(
+                self.p['startFrame'], numFrames, self.p.get('originAtStart', False))
+            self.progress.emit(
+                f"📍 位移参考原点: {'Start Frame' if origin_idx else 'Frame 0'} (#{origin_idx + 1})")
+
             # 单粒子位移张量
-            disp = unwrappedCart - unwrappedCart[0:1, :, :]
+            disp = relative_displacement(unwrappedCart, origin_idx)
             disp_a = np.sum(disp * ua, axis=2)
             disp_b = np.sum(disp * ub, axis=2)
             disp_c = np.sum(disp * uc, axis=2)
@@ -133,11 +146,6 @@ class AIMDCalcWorker(ComputeWorker):
             rgy_full = np.sqrt(np.mean(delta_cm[:, :, 1]**2, axis=1))
             rgz_full = np.sqrt(np.mean(delta_cm[:, :, 2]**2, axis=1))
 
-            # 平衡分析截取
-            start_f = max(0, self.p['startFrame'] - 1)
-            end_f = self.p['endFrame']
-            idx_range = slice(start_f, end_f)
-            
             time_ps_trunc = time_ps_full[idx_range]
             msd_trunc = msd_full[idx_range]
             msd_a_trunc = msd_a_full[idx_range]

@@ -3,7 +3,8 @@ import itertools
 import numpy as np
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, 
                              QLabel, QFileDialog, QMessageBox, QGroupBox, 
-                             QComboBox, QLineEdit, QDoubleSpinBox, QSpinBox, QDialog)
+                             QComboBox, QLineEdit, QDoubleSpinBox, QSpinBox, QDialog,
+                             QCheckBox)
 import matplotlib
 matplotlib.use('QtAgg')
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
@@ -110,14 +111,22 @@ class AIMDMainWidget(QWidget):
         self.spin_start = QSpinBox(); self.spin_start.setRange(1, 999999); self.spin_start.setValue(100)
         lay_p.addWidget(self.spin_start, 5, 1)
 
-        lay_p.addWidget(QLabel("End (0=Last):"), 6, 0)
+        # 勾选后以 Start Frame 的结构为位移原点：该帧处 MSD / RMSD 恒为 0
+        self.chk_origin = QCheckBox("Take Start Frame as origin (MSD/RMSD = 0)")
+        self.chk_origin.setToolTip(
+            "勾选：以 Start Frame 的结构为参考，MSD / RMSD 在该帧为 0，\n"
+            "拟合与扩散系数只反映截取窗口内的演化。\n"
+            "不勾选：沿用原行为，始终以第 1 帧为参考。")
+        lay_p.addWidget(self.chk_origin, 6, 0, 1, 2)
+
+        lay_p.addWidget(QLabel("End (0=Last):"), 7, 0)
         self.spin_end = QSpinBox(); self.spin_end.setRange(0, 999999); self.spin_end.setValue(0)
-        lay_p.addWidget(self.spin_end, 6, 1)
+        lay_p.addWidget(self.spin_end, 7, 1)
 
         self.cb_com = QComboBox()
         self.cb_com.addItems(['None', 'Fix Framework Drift', 'Fix All Atoms Drift'])
         self.cb_com.setCurrentText('Fix Framework Drift')
-        lay_p.addWidget(QLabel("COM Drift Fix:"), 7, 0); lay_p.addWidget(self.cb_com, 7, 1)
+        lay_p.addWidget(QLabel("COM Drift Fix:"), 8, 0); lay_p.addWidget(self.cb_com, 8, 1)
         lay_left.addWidget(gb_params)
 
         gb_artifact = QGroupBox("3. Superimposed Channel Artifact")
@@ -322,7 +331,8 @@ class AIMDMainWidget(QWidget):
             'anionChoice': self.cb_anion.currentText().strip(),
             'r_cut': self.spin_rcut.value(),
             'dt_fs': self.spin_dt.value(), 'Temp_K': self.spin_T.value(),
-            'startFrame': self.spin_start.value(), 'endFrame': endFrame, 'comMode': self.cb_com.currentText()
+            'startFrame': self.spin_start.value(), 'endFrame': endFrame, 'comMode': self.cb_com.currentText(),
+            'originAtStart': self.chk_origin.isChecked()
         }
         self.btn_calc.setEnabled(False); self.worker = AIMDCalcWorker(params)
         self.worker.setParent(self)  # 由本控件管理 worker，避免运行中关窗导致悬空线程对象

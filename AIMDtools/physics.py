@@ -86,3 +86,36 @@ def migration_barrier_1d(free_energy):
         return 0.0, -1
     saddle = int(np.argmax(F))
     return float(F[saddle] - np.min(F)), saddle
+
+
+def resolve_origin_index(start_frame, n_frames, origin_at_start):
+    """解析位移参考帧的下标。
+
+    ``start_frame`` 是界面上 1-based 的 "Start Frame"。当 ``origin_at_start``
+    为真时，以该帧为位移原点（于是 MSD / RMSD 在该帧恒为 0）；否则沿用历史
+    行为，始终以第 0 帧为原点。
+
+    下标会被夹到 ``0 .. n_frames-1``，避免越界。
+    """
+    n = int(n_frames)
+    if n <= 0:
+        raise ValueError("n_frames 必须为正")
+    if not origin_at_start:
+        return 0
+    idx = int(start_frame) - 1
+    return min(max(idx, 0), n - 1)
+
+
+def relative_displacement(coords, origin_index=0):
+    """逐原子相对位移 ``r(t) - r(origin)``，形状 ``(n_frames, n_atoms, 3)``。
+
+    取 ``origin_index`` 为参考帧时，该帧的整条位移恒为 0，因此由它导出的
+    MSD 与 RMSD 在参考帧处也必然为 0。
+    """
+    arr = np.asarray(coords, dtype=float)
+    if arr.ndim != 3 or arr.shape[2] != 3:
+        raise ValueError("coords 需为 (n_frames, n_atoms, 3)")
+    idx = int(origin_index)
+    if not 0 <= idx < arr.shape[0]:
+        raise ValueError(f"origin_index={idx} 超出帧范围 0..{arr.shape[0] - 1}")
+    return arr - arr[idx:idx + 1]
