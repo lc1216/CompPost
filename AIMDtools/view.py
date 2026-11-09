@@ -706,7 +706,7 @@ class AIMDMainWidget(QWidget):
         try:
             for choice in selected_idx:
                 if choice == 0:
-                    with open(os.path.join(out_dir, '01_MD_MSD_and_Fits.txt'), 'w') as f:
+                    with open(os.path.join(out_dir, '01_MD_MSD_and_Fits.txt'), 'w', encoding='utf-8') as f:
                         headers = [
                             "Time_Full(ps)", "MSD_Full(A^2)", "MSD_a_Full", "MSD_b_Full", "MSD_c_Full", "MSD_Col_Full",
                             "Time_Fit(ps)", "Fit_MSD_Total", "Fit_MSD_a", "Fit_MSD_b", "Fit_MSD_c", "Fit_MSD_Col"
@@ -720,7 +720,7 @@ class AIMDMainWidget(QWidget):
                             f.write("\t".join([f"{x:.6f}" if isinstance(x, (float, np.floating)) else str(x) for x in row]) + "\n")
 
                 elif choice == 1:
-                    with open(os.path.join(out_dir, '02_MD_RMSD_and_Rg.txt'), 'w') as f:
+                    with open(os.path.join(out_dir, '02_MD_RMSD_and_Rg.txt'), 'w', encoding='utf-8') as f:
                         headers = ["Time_Full(ps)", "RMSD_Full", "RMSD_a_Full", "RMSD_b_Full", "RMSD_c_Full", "Rg_Full", "Rg_x_Full", "Rg_y_Full", "Rg_z_Full",
                                    "Time_Eq(ps)", "RMSD_Eq", "RMSD_a_Eq", "RMSD_b_Eq", "RMSD_c_Eq", "Rg_Eq", "Rg_x_Eq", "Rg_y_Eq", "Rg_z_Eq"]
                         f.write("\t".join(headers) + "\n")
@@ -730,7 +730,7 @@ class AIMDMainWidget(QWidget):
                             f.write("\t".join([f"{x:.6f}" if isinstance(x, (float, np.floating)) else str(x) for x in row]) + "\n")
 
                 elif choice == 2:
-                    with open(os.path.join(out_dir, '03_MD_RMSF.txt'), 'w') as f:
+                    with open(os.path.join(out_dir, '03_MD_RMSF.txt'), 'w', encoding='utf-8') as f:
                         headers = ["Atom_Index", "RMSF_Full", "RMSF_a_Full", "RMSF_b_Full", "RMSF_c_Full", 
                                    "RMSF_Eq", "RMSF_a_Eq", "RMSF_b_Eq", "RMSF_c_Eq"]
                         f.write("\t".join(headers) + "\n")
@@ -741,7 +741,7 @@ class AIMDMainWidget(QWidget):
                             f.write("\t".join([f"{x:.6f}" if isinstance(x, (float, np.floating)) else str(x) for x in row]) + "\n")
 
                 elif choice == 3:
-                    with open(os.path.join(out_dir, '04_MD_PhysChem_and_Tensor_Report.txt'), 'w') as f:
+                    with open(os.path.join(out_dir, '04_MD_PhysChem_and_Tensor_Report.txt'), 'w', encoding='utf-8') as f:
                         f.write("=== AIMD Physicochemical & 3D Tensor Report ===\n")
                         f.write(f"Temperature T:\t{T:.1f} K\n")
                         f.write(f"Start Frame (Eq.):\t{pd.get('startFrame', 1)}\n")
@@ -758,7 +758,7 @@ class AIMDMainWidget(QWidget):
                             f.write(f"Axis {i+1} (D={pd['eig_vals'][i]:.4e} cm^2/s):\t[{v[0]:.4f}, {v[1]:.4f}, {v[2]:.4f}]\n")
 
                 elif choice == 4:
-                    with open(os.path.join(out_dir, '05_MD_FEL_Landscapes.txt'), 'w') as f:
+                    with open(os.path.join(out_dir, '05_MD_FEL_Landscapes.txt'), 'w', encoding='utf-8') as f:
                         headers = ["RMSD_Eq(A)", "Rg_Eq(A)", "Energy_Eq(eV)", "Dens_RMSD_E_Eq", "Dens_Rg_E_Eq",
                                    "RMSD_Full(A)", "Rg_Full(A)", "Energy_Full(eV)", "Dens_RMSD_E_Full", "Dens_Rg_E_Full"]
                         f.write("\t".join(headers) + "\n")
@@ -772,7 +772,7 @@ class AIMDMainWidget(QWidget):
                             f.write("\t".join([f"{x:.6f}" if isinstance(x, (float, np.floating)) else str(x) for x in row]) + "\n")
 
                 elif choice == 5:
-                    with open(os.path.join(out_dir, '06_MD_PCA_Landscapes.txt'), 'w') as f:
+                    with open(os.path.join(out_dir, '06_MD_PCA_Landscapes.txt'), 'w', encoding='utf-8') as f:
                         headers = ["PC1_Eq", "PC2_Eq", "Energy_Eq(eV)", "Dens_PC1_E_Eq", "Dens_PC2_E_Eq", "Dens_PC1_PC2_Eq",
                                    "PC1_Full", "PC2_Full", "Energy_Full(eV)", "Dens_PC1_E_Full", "Dens_PC2_E_Full", "Dens_PC1_PC2_Full"]
                         f.write("\t".join(headers) + "\n")
@@ -789,11 +789,11 @@ class AIMDMainWidget(QWidget):
                             
                 elif choice == 6:
                     mode = self.last_mode
-                    with open(os.path.join(out_dir, '07_MD_Current_Preview_Info.txt'), 'w') as f:
+                    with open(os.path.join(out_dir, '07_MD_Current_Preview_Info.txt'), 'w', encoding='utf-8') as f:
                         f.write(f"Active Preview Mode Plotted: {mode}\n")
 
                 elif choice == 7:
-                    with open(os.path.join(out_dir, '08_MD_VACF_and_VDOS.txt'), 'w') as f:
+                    with open(os.path.join(out_dir, '08_MD_VACF_and_VDOS.txt'), 'w', encoding='utf-8') as f:
                         f.write("=== Part 1: Velocity Autocorrelation Function (VACF) ===\n")
                         f.write("Lag_Time(ps)\tNormalized_VACF\n")
                         for t_v, v_val in zip(pd['time_vacf_ps'], pd['vacf']):
@@ -806,7 +806,7 @@ class AIMDMainWidget(QWidget):
                 elif choice == 8:
                     if pd.get('cage_results') is not None:
                         cage_res = pd['cage_results']
-                        with open(os.path.join(out_dir, '09_MD_Coordination_Cage_Hopping.txt'), 'w') as f:
+                        with open(os.path.join(out_dir, '09_MD_Coordination_Cage_Hopping.txt'), 'w', encoding='utf-8') as f:
                             f.write(f"=== Part 1: Coordination Cage Transition Probability Matrix [{cage_res.get('anion_target')}] ===\n")
                             f.write("Source\\Target\t" + "\t".join(cage_res['state_names']) + "\n")
                             for i, row in enumerate(cage_res['trans_prob']):

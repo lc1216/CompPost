@@ -159,7 +159,7 @@ def scan_and_parse_dat_folder(folder_path):
     min_e, max_e, max_pts = np.inf, -np.inf, 0
     
     first_el = plot_data['Names'][0]
-    with open(valid_elements[first_el]['UP'], 'r') as f_head:
+    with open(valid_elements[first_el]['UP'], 'r', encoding='utf-8', errors='ignore') as f_head:
         for line in f_head:
             if line.strip().startswith('#') or 'Energy' in line:
                 headers = line.replace('#', '').strip().split()
@@ -176,7 +176,7 @@ def scan_and_parse_dat_folder(folder_path):
         up_path = valid_elements[element]['UP']
         dw_path = valid_elements[element]['DW']
         
-        with open(up_path, 'r') as f_head:
+        with open(up_path, 'r', encoding='utf-8', errors='ignore') as f_head:
             file_headers = []
             for line in f_head:
                 if line.strip().startswith('#') or 'Energy' in line:
