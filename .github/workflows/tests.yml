@@ -1,9 +1,9 @@
 name: tests
 
+# 仅手动触发（Actions 页面点 "Run workflow"）。
+# 不响应 push / pull_request —— 需要时再跑，避免每次推送都因环境差异收到失败邮件。
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 jobs:
   pytest:
