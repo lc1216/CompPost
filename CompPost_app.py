@@ -11,7 +11,12 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QHBoxLayout,
                              QVBoxLayout, QStackedWidget, QTabBar, QLabel, QFrame,
                              QPushButton, QFileDialog, QMessageBox)
 
-from comppost_core.report import collect_figures, collect_metrics, save_figures_pdf
+from comppost_core.report import (
+    collect_figures,
+    collect_metrics,
+    collect_provenance,
+    save_figures_pdf,
+)
 from PyQt6.QtGui import QFont
 from PyQt6.QtCore import Qt
 
@@ -166,6 +171,9 @@ class CompPostApp(QMainWindow):
                 continue          # 尚未打开过的模块没有结果
             entries.extend(collect_figures(instance, prefix=route["name"]))
             values = collect_metrics(instance)
+            # 输入文件/状态标签作为 provenance 写入指标表；已有指标优先
+            for key, value in collect_provenance(instance).items():
+                values.setdefault(key, value)
             if values:
                 metrics.append((route["name"], values))
 

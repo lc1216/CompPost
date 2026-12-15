@@ -34,6 +34,53 @@ def parse_metric_lines(text):
     return metrics
 
 
+#: 报告 provenance 中使用的“标签属性 -> 人类可读名称”映射
+PROVENANCE_LABELS = (
+    ("lbl_xyz", "Input XYZ"),
+    ("lbl_cell", "Input Lattice"),
+    ("lbl_out", "Output Path"),
+    ("lbl_out_old", "Old Output"),
+    ("lbl_out_new", "New Output"),
+    ("lbl_file", "Input File"),
+    ("lbl_folder", "PDOS Folder"),
+    ("lbl_cohp", "COHP File"),
+    ("lbl_ab", "Difference: AB"),
+    ("lbl_a", "Difference: A"),
+    ("lbl_b", "Difference: B"),
+    ("lbl_grid_info", "Grid / Atoms"),
+    ("lbl_bader_info", "Bader Info"),
+    ("lbl_dir_path", "Output Folder"),
+    ("lbl_status", "Status"),
+)
+
+
+def collect_provenance(obj):
+    """Collect loaded-file / status label texts as a lightweight provenance dict.
+
+    The labels are matched only on the known attribute names in
+    :data:`PROVENANCE_LABELS`; placeholder texts are skipped.  Qt is not
+    imported here — any object exposing ``.text()`` works.
+    """
+    result = {}
+    for attr, label in PROVENANCE_LABELS:
+        widget = getattr(obj, attr, None)
+        if widget is None or not hasattr(widget, "text"):
+            continue
+        try:
+            text = str(widget.text()).strip()
+        except Exception:
+            continue
+        if not text:
+            continue
+        low = text.lower()
+        if low.startswith("not loaded") or low.startswith("no "):
+            continue
+        if text in {"-", "- wait -", "- none -"}:
+            continue
+        result[label] = text
+    return result
+
+
 def collect_metrics(obj):
     """从控件上收集可展示的指标。
 

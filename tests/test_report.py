@@ -7,6 +7,7 @@ from matplotlib.figure import Figure
 from comppost_core.report import (
     collect_figures,
     collect_metrics,
+    collect_provenance,
     parse_metric_lines,
     save_figures_pdf,
 )
@@ -65,6 +66,28 @@ def test_collect_metrics_reads_label_and_lineedits():
 
 def test_collect_metrics_on_plain_object_is_empty():
     assert collect_metrics(object()) == {}
+
+
+def test_collect_provenance_skips_placeholders():
+    class _Label:
+        def __init__(self, text):
+            self._text = text
+
+        def text(self):
+            return self._text
+
+    class _Obj:
+        lbl_xyz = _Label("run.xyz (10 frames)")
+        lbl_cell = _Label("Not Loaded")
+        lbl_folder = _Label("No PDOS loaded...")
+        lbl_file = _Label("Fe.cfl [text fallback]")
+        lbl_cohp = _Label("-")
+
+    prov = collect_provenance(_Obj())
+    assert prov == {
+        "Input XYZ": "run.xyz (10 frames)",
+        "Input File": "Fe.cfl [text fallback]",
+    }
 
 
 # ---------------------------------------------------------------------------
