@@ -492,19 +492,39 @@ class AIMDMainWidget(QWidget):
                 elif 'Full PC1 vs PC2' in mode: do_fel_plot(pd['pc1_full'], pd['pc2_full'], pd['energies_full'], 'Full PC1', 'Full PC2', True)
         else:
             if 'Full RMSD' in mode:
-                t = pd['time_ps_full']
-                ax.plot(t, pd['rmsd_full'], color='#111827', lw=1.8, label='Total RMSD')
-                ax.plot(t, pd['rmsd_a_full'], color='#e11d48', lw=1.2, label=f'{elem_name}-a axis')
-                ax.plot(t, pd['rmsd_b_full'], color='#ca8a04', lw=1.2, label=f'{elem_name}-b axis')
-                ax.plot(t, pd['rmsd_c_full'], color='#2563eb', lw=1.2, label=f'{elem_name}-c axis')
-                ax.set_title("Full RMSD & Crystal Axis Components"); ax.set_xlabel("Time (ps)"); ax.set_ylabel("RMSD (Å)"); ax.legend(loc='upper left', fontsize=8)
+                if pd.get('msd_mode') == 'tamsd' and pd.get('tamsd_full_time') is not None:
+                    t = pd['tamsd_full_time']
+                    ax.plot(t, np.sqrt(np.maximum(pd['tamsd_full_total'], 0.0)), color='#111827', lw=1.8, label='Total TARMSD')
+                    ax.plot(t, np.sqrt(np.maximum(pd['tamsd_full_a'], 0.0)), color='#e11d48', lw=1.2, label=f'{elem_name}-a axis')
+                    ax.plot(t, np.sqrt(np.maximum(pd['tamsd_full_b'], 0.0)), color='#ca8a04', lw=1.2, label=f'{elem_name}-b axis')
+                    ax.plot(t, np.sqrt(np.maximum(pd['tamsd_full_c'], 0.0)), color='#2563eb', lw=1.2, label=f'{elem_name}-c axis')
+                    ax.set_title("Full Time-Averaged RMSD (TARMSD) & Crystal Axis Components")
+                    ax.set_xlabel("Lag Time Δt (ps)")
+                else:
+                    t = pd['time_ps_full']
+                    ax.plot(t, pd['rmsd_full'], color='#111827', lw=1.8, label='Total RMSD')
+                    ax.plot(t, pd['rmsd_a_full'], color='#e11d48', lw=1.2, label=f'{elem_name}-a axis')
+                    ax.plot(t, pd['rmsd_b_full'], color='#ca8a04', lw=1.2, label=f'{elem_name}-b axis')
+                    ax.plot(t, pd['rmsd_c_full'], color='#2563eb', lw=1.2, label=f'{elem_name}-c axis')
+                    ax.set_title("Full RMSD & Crystal Axis Components"); ax.set_xlabel("Time (ps)")
+                ax.set_ylabel("RMSD (Å)"); ax.legend(loc='upper left', fontsize=8)
             elif 'Eq. RMSD' in mode:
-                t = pd['time_ps_trunc']
-                ax.plot(t, pd['rmsd_trunc'], color='#111827', lw=1.8, label='Total RMSD (Eq.)')
-                ax.plot(t, pd['rmsd_a_trunc'], color='#e11d48', lw=1.2, label=f'{elem_name}-a axis')
-                ax.plot(t, pd['rmsd_b_trunc'], color='#ca8a04', lw=1.2, label=f'{elem_name}-b axis')
-                ax.plot(t, pd['rmsd_c_trunc'], color='#2563eb', lw=1.2, label=f'{elem_name}-c axis')
-                ax.set_title("Equilibrated RMSD & Crystal Axis Components"); ax.set_xlabel("Time (ps)"); ax.set_ylabel("RMSD (Å)"); ax.legend(loc='upper left', fontsize=8)
+                if pd.get('msd_mode') == 'tamsd' and pd.get('tamsd_time') is not None:
+                    t = pd['tamsd_time']
+                    ax.plot(t, np.sqrt(np.maximum(pd['tamsd_total'], 0.0)), color='#111827', lw=1.8, label='Total TARMSD (Eq.)')
+                    ax.plot(t, np.sqrt(np.maximum(pd['tamsd_a'], 0.0)), color='#e11d48', lw=1.2, label=f'{elem_name}-a axis')
+                    ax.plot(t, np.sqrt(np.maximum(pd['tamsd_b'], 0.0)), color='#ca8a04', lw=1.2, label=f'{elem_name}-b axis')
+                    ax.plot(t, np.sqrt(np.maximum(pd['tamsd_c'], 0.0)), color='#2563eb', lw=1.2, label=f'{elem_name}-c axis')
+                    ax.set_title("Equilibrated Time-Averaged RMSD (TARMSD) & Crystal Axis Components")
+                    ax.set_xlabel("Lag Time Δt (ps)")
+                else:
+                    t = pd['time_ps_trunc']
+                    ax.plot(t, pd['rmsd_trunc'], color='#111827', lw=1.8, label='Total RMSD (Eq.)')
+                    ax.plot(t, pd['rmsd_a_trunc'], color='#e11d48', lw=1.2, label=f'{elem_name}-a axis')
+                    ax.plot(t, pd['rmsd_b_trunc'], color='#ca8a04', lw=1.2, label=f'{elem_name}-b axis')
+                    ax.plot(t, pd['rmsd_c_trunc'], color='#2563eb', lw=1.2, label=f'{elem_name}-c axis')
+                    ax.set_title("Equilibrated RMSD & Crystal Axis Components"); ax.set_xlabel("Time (ps)")
+                ax.set_ylabel("RMSD (Å)"); ax.legend(loc='upper left', fontsize=8)
             elif 'Eq. RMSF' in mode:
                 indices = np.arange(1, len(pd['rmsf_trunc']) + 1)
                 st1 = ax.stem(indices, pd['rmsf_a_trunc'], linefmt='-', markerfmt='o', basefmt=' ', label=f'{elem_name}-a')
@@ -769,6 +789,24 @@ class AIMDMainWidget(QWidget):
                                 pd['time_ps_trunc'], pd['rmsd_trunc'], pd['rmsd_a_trunc'], pd['rmsd_b_trunc'], pd['rmsd_c_trunc'], pd['rg_trunc'], pd['rgx_trunc'], pd['rgy_trunc'], pd['rgz_trunc']]
                         for row in itertools.zip_longest(*cols, fillvalue=""):
                             f.write("\t".join([f"{x:.6f}" if isinstance(x, (float, np.floating)) else str(x) for x in row]) + "\n")
+
+                    if pd.get('msd_mode') == 'tamsd' and pd.get('tamsd_full_time') is not None:
+                        with open(os.path.join(out_dir, '02b_MD_TARMSD.txt'), 'w', encoding='utf-8') as f:
+                            headers = [
+                                "Lag_Full(ps)", "TARMSD_Full_Total", "TARMSD_Full_a", "TARMSD_Full_b", "TARMSD_Full_c",
+                                "Lag_Eq(ps)", "TARMSD_Eq_Total", "TARMSD_Eq_a", "TARMSD_Eq_b", "TARMSD_Eq_c"
+                            ]
+                            f.write("\t".join(headers) + "\n")
+                            cols = [
+                                pd['tamsd_full_time'], np.sqrt(np.maximum(pd['tamsd_full_total'], 0.0)),
+                                np.sqrt(np.maximum(pd['tamsd_full_a'], 0.0)), np.sqrt(np.maximum(pd['tamsd_full_b'], 0.0)),
+                                np.sqrt(np.maximum(pd['tamsd_full_c'], 0.0)),
+                                pd['tamsd_time'], np.sqrt(np.maximum(pd['tamsd_total'], 0.0)),
+                                np.sqrt(np.maximum(pd['tamsd_a'], 0.0)), np.sqrt(np.maximum(pd['tamsd_b'], 0.0)),
+                                np.sqrt(np.maximum(pd['tamsd_c'], 0.0))
+                            ]
+                            for row in itertools.zip_longest(*cols, fillvalue=""):
+                                f.write("\t".join([f"{x:.6f}" if isinstance(x, (float, np.floating)) else str(x) for x in row]) + "\n")
 
                 elif choice == 2:
                     with open(os.path.join(out_dir, '03_MD_RMSF.txt'), 'w', encoding='utf-8') as f:

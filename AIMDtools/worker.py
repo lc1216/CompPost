@@ -335,6 +335,7 @@ class AIMDCalcWorker(ComputeWorker):
                         else 'single')
             tamsd_time = tamsd_tot = tamsd_a = tamsd_b = tamsd_c = tamsd_col = None
             tamsd_fit_tot = tamsd_fit_a = tamsd_fit_b = tamsd_fit_c = tamsd_fit_col = None
+            tamsd_full_time = tamsd_full_tot = tamsd_full_a = tamsd_full_b = tamsd_full_c = tamsd_full_col = None
 
             if msd_mode == 'tamsd':
                 self.progress.emit("📈 正在计算时间平均 MSD (TAMSD) ...")
@@ -356,6 +357,18 @@ class AIMDCalcWorker(ComputeWorker):
                     T_col = tamsd_tensor(win.sum(axis=1)[:, None, :])
                     tamsd_col = ((T_col[:, 0, 0] + T_col[:, 1, 1] + T_col[:, 2, 2])
                                  / max(1, N_tgt))
+
+                    # 全轨迹 TAMSD（供 Full RMSD / Full MSD 的多时间原点展示使用）
+                    T_all = tamsd_tensor(unwrappedCart)
+                    tamsd_full_time = np.arange(numFrames) * dt_ps_local
+                    tamsd_full_tot = T_all[:, 0, 0] + T_all[:, 1, 1] + T_all[:, 2, 2]
+                    proj_all = np.einsum('ai,tij,bj->tab', U_axes, T_all, U_axes)
+                    tamsd_full_a = proj_all[:, 0, 0]
+                    tamsd_full_b = proj_all[:, 1, 1]
+                    tamsd_full_c = proj_all[:, 2, 2]
+                    T_col_all = tamsd_tensor(unwrappedCart.sum(axis=1)[:, None, :])
+                    tamsd_full_col = ((T_col_all[:, 0, 0] + T_col_all[:, 1, 1] + T_col_all[:, 2, 2])
+                                      / max(1, N_tgt))
 
                     P_tot = np.polyfit(tamsd_time, tamsd_tot, 1)
                     tamsd_fit_tot = np.polyval(P_tot, tamsd_time)
@@ -464,6 +477,9 @@ class AIMDCalcWorker(ComputeWorker):
                 'tamsd_fit_tot': tamsd_fit_tot, 'tamsd_fit_a': tamsd_fit_a,
                 'tamsd_fit_b': tamsd_fit_b, 'tamsd_fit_c': tamsd_fit_c,
                 'tamsd_fit_col': tamsd_fit_col,
+                'tamsd_full_time': tamsd_full_time, 'tamsd_full_total': tamsd_full_tot,
+                'tamsd_full_a': tamsd_full_a, 'tamsd_full_b': tamsd_full_b,
+                'tamsd_full_c': tamsd_full_c, 'tamsd_full_col': tamsd_full_col,
                 'D_tot': D_tot, 'D_a': D_a, 'D_b': D_b, 'D_c': D_c, 'D_sigma': D_sigma,
                 'Haven_Ratio': Haven_Ratio,
                 

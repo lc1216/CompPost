@@ -226,6 +226,12 @@ class AIMDResult(_Payload):
     tamsd_fit_b: Any = None
     tamsd_fit_c: Any = None
     tamsd_fit_col: Any = None
+    tamsd_full_time: Any = None
+    tamsd_full_total: Any = None
+    tamsd_full_a: Any = None
+    tamsd_full_b: Any = None
+    tamsd_full_c: Any = None
+    tamsd_full_col: Any = None
 
 
 #: 工具标识 -> 结果类型

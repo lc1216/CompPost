@@ -307,3 +307,36 @@ def test_aimd_msd_mode_selector(qapp):
         assert "TAMSD" in w.cb_msd.currentText()
     finally:
         w.deleteLater()
+
+
+def test_aimd_rmsd_plots_switch_to_tarmsd(qapp):
+    """多点模式下 Full / Eq RMSD 图应显示 TARMSD = sqrt(TAMSD) 对 lag 时间。"""
+    from AIMDtools.view import AIMDMainWidget
+
+    w = AIMDMainWidget()
+    try:
+        n = 6
+        x = np.arange(n, dtype=float)
+        pd = {
+            "msd_mode": "tamsd",
+            "time_ps_full": x, "time_ps_trunc": x,
+            "rmsd_full": x, "rmsd_a_full": x, "rmsd_b_full": x, "rmsd_c_full": x,
+            "rmsd_trunc": x, "rmsd_a_trunc": x, "rmsd_b_trunc": x, "rmsd_c_trunc": x,
+            "tamsd_time": x * 0.01, "tamsd_total": x ** 2, "tamsd_a": x ** 2,
+            "tamsd_b": x ** 2, "tamsd_c": x ** 2,
+            "tamsd_full_time": x * 0.01, "tamsd_full_total": x ** 2,
+            "tamsd_full_a": x ** 2, "tamsd_full_b": x ** 2, "tamsd_full_c": x ** 2,
+        }
+        w.plot_data = pd
+
+        w.switch_plot("Full RMSD")
+        ax = w.fig_bot.axes[0]
+        assert "Time-Averaged" in ax.get_title()
+        assert np.allclose(ax.get_lines()[0].get_ydata(), np.sqrt(pd["tamsd_full_total"]))
+
+        w.switch_plot("Eq. RMSD")
+        ax = w.fig_bot.axes[0]
+        assert "Time-Averaged" in ax.get_title()
+        assert np.allclose(ax.get_lines()[0].get_ydata(), np.sqrt(pd["tamsd_total"]))
+    finally:
+        w.deleteLater()
