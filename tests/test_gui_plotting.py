@@ -369,6 +369,7 @@ def test_aimd_fit_diagnostics_controls_and_plots(qapp):
             "block_msd_curves": np.vstack([t ** 2, t ** 2 * 1.1]),
             "block_time_ps": t,
             "block_note": None,
+            "block_count_requested": 4,
             "block_count_used": 2,
             "block_D_rsd": 0.1,
             "diffusion_space": "3D (xyz)",
@@ -382,6 +383,8 @@ def test_aimd_fit_diagnostics_controls_and_plots(qapp):
         assert len(w.fig_bot.axes) == 1
 
         w.switch_plot("Segment MSD (blocks)")
-        assert len(w.fig_bot.axes[0].lines) == 2
+        ax = w.fig_bot.axes[0]
+        assert len(ax.lines) == 2
+        assert any("auto-reduced" in t.get_text() for t in ax.texts)
     finally:
         w.deleteLater()

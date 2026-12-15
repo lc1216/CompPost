@@ -686,6 +686,12 @@ class AIMDMainWidget(QWidget):
                     ax.set_ylabel('MSD (Å²)')
                     ax.set_title(f'Segment MSD ({curves.shape[0]} non-overlapping blocks)')
                     ax.legend(loc='upper left', fontsize=7.5, ncol=2)
+                    requested = diag.get('block_count_requested')
+                    if requested is not None and int(requested) > curves.shape[0]:
+                        ax.text(0.02, 0.02,
+                                f"Blocks auto-reduced from {requested} to {curves.shape[0]}: "
+                                "each block must contain the selected fit window (Fit Upper).",
+                                transform=ax.transAxes, fontsize=7, color='0.35')
             elif 'Full RMSD' in mode:
                 if pd.get('msd_mode') == 'tamsd' and pd.get('tamsd_full_time') is not None:
                     t = pd['tamsd_full_time']
