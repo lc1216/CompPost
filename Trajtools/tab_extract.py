@@ -3,9 +3,8 @@ import os
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, 
                              QLabel, QFileDialog, QMessageBox, QGroupBox, 
                              QComboBox, QDoubleSpinBox, QTextEdit, QLineEdit, QCheckBox)
-from collections import defaultdict
-
 from Trajtools.compute_worker import FunctionWorker
+from Trajtools.analysis import extract_polyhedra
 
 
 class Tab3_Extract(QWidget):
@@ -123,7 +122,7 @@ class Tab3_Extract(QWidget):
         self.btn_execute_ext.setEnabled(False)
         self.btn_execute_ext.setText("⏳ Extracting Clusters ...")
         self._worker = FunctionWorker(
-            lambda: self._extract_polyhedra(coords, elements, cell, atom_labels,
+            lambda: extract_polyhedra(coords, elements, cell, atom_labels,
                                             c_elem, l_elem_filter, cutoff, vac,
                                             center_to_origin, filter_str, out_dir),
             parent=self,
@@ -131,99 +130,6 @@ class Tab3_Extract(QWidget):
         self._worker.result.connect(self._on_extract_computed)
         self._worker.error.connect(self._on_extract_error)
         self._worker.start()
-
-    @staticmethod
-    def _extract_polyhedra(coords, elements, cell, atom_labels, c_elem, l_elem_filter,
-                           cutoff, vac, center_to_origin, filter_str, out_dir):
-        """纯计算 + 文件写出：把每个中心原子的配位多面体切片为独立 POSCAR。
-
-        不访问任何 Qt 控件；日志以字符串列表返回，由 GUI 线程负责显示。
-        """
-        all_center_indices = np.where(elements == c_elem)[0]
-
-        if not filter_str or filter_str == 'all':
-            active_indices = all_center_indices
-        else:
-            sel_idx = set()
-            for part in filter_str.replace('，', ',').split(','):
-                part = part.strip()
-                if '-' in part:
-                    try:
-                        s, e = map(int, part.split('-'))
-                        sel_idx.update(range(s-1, e))
-                    except: pass
-                elif part.isdigit():
-                    sel_idx.add(int(part) - 1)
-            active_indices = [all_center_indices[i] for i in sorted(list(sel_idx)) if i < len(all_center_indices)]
-
-        inv_cell = np.linalg.inv(cell)
-        cn_counters = {}
-        total_exported = 0
-        log_lines = []
-
-        for c_idx in active_indices:
-            c_label = atom_labels[c_idx]
-            c_pos = coords[c_idx]
-            c_frac = c_pos @ inv_cell
-
-            cluster_ligand_coords, cluster_ligand_elems = [], []
-            for idx, el in enumerate(elements):
-                if idx == c_idx: continue
-                if l_elem_filter != "All Elements" and el != l_elem_filter: continue
-                delta_f = (coords[idx] @ inv_cell) - c_frac
-                delta_f -= np.round(delta_f)
-                cart_vec = delta_f @ cell
-                if np.linalg.norm(cart_vec) <= cutoff:
-                    cluster_ligand_coords.append(c_pos + cart_vec)
-                    cluster_ligand_elems.append(el)
-
-            cn = len(cluster_ligand_elems)
-            if cn == 0: continue
-            cn_counters[cn] = cn_counters.get(cn, 0) + 1
-            seq_id = cn_counters[cn]
-
-            # 平移与晶胞处理
-            shift = -c_pos if center_to_origin else np.zeros(3)
-
-            c_pos_out = c_pos + shift
-            ligands_out = [coord + shift for coord in cluster_ligand_coords]
-
-            if vac > 0:
-                all_pts = np.vstack([c_pos_out, ligands_out])
-                span = np.max(all_pts, axis=0) - np.min(all_pts, axis=0)
-                box_l = np.max(span) + vac * 2.0
-                export_cell = np.eye(3) * box_l
-                # 重新中心化在真空盒正中心
-                re_center = np.array([box_l/2.0, box_l/2.0, box_l/2.0]) - np.mean(all_pts, axis=0)
-                c_pos_out += re_center
-                ligands_out = [coord + re_center for coord in ligands_out]
-            else:
-                export_cell = cell
-
-            ligand_blocks = defaultdict(list)
-            for el, coord in zip(cluster_ligand_elems, ligands_out):
-                ligand_blocks[el].append(coord)
-
-            final_species = [c_elem] + list(ligand_blocks.keys())
-            final_counts = [1] + [len(ligand_blocks[el]) for el in ligand_blocks.keys()]
-
-            poscar_block = [f"Isolated Cluster | Center: {c_label} | CN: {cn}", "1.0"]
-            for row in export_cell: poscar_block.append(f"  {row[0]:16.10f} {row[1]:16.10f} {row[2]:16.10f}")
-            poscar_block.append("  " + "  ".join(final_species))
-            poscar_block.append("  " + "  ".join(map(str, final_counts)))
-            poscar_block.append("Cartesian")
-            poscar_block.append(f"  {c_pos_out[0]:16.8f}  {c_pos_out[1]:16.8f}  {c_pos_out[2]:16.8f}")
-            for el in final_species[1:]:
-                for coord in ligand_blocks[el]:
-                    poscar_block.append(f"  {coord[0]:16.8f}  {coord[1]:16.8f}  {coord[2]:16.8f}")
-
-            filename = f"CN{cn}_{seq_id:02d}_{c_label}.vasp"
-            with open(os.path.join(out_dir, filename), 'w', encoding='utf-8') as f_out:
-                f_out.write("\n".join(poscar_block))
-            log_lines.append(f"[+] Sliced: {filename} -> Center: {c_label} (CN={cn})")
-            total_exported += 1
-
-        return {"log_lines": log_lines, "total_exported": total_exported}
 
     def _reset_extract_button(self):
         self.btn_execute_ext.setEnabled(True)

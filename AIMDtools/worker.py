@@ -11,6 +11,8 @@ from AIMDtools.physics import (
 
 class AIMDCalcWorker(ComputeWorker):
 
+    result_contract = "AIMD"
+
     def __init__(self, p):
         super().__init__()
         self.p = p
@@ -409,6 +411,6 @@ class AIMDCalcWorker(ComputeWorker):
             trim_full_series(result, origin_idx)
 
             self.progress.emit("✅ 动力学与拓扑配位分析完毕！")
-            self.result.emit(result)
+            self.publish_result(result)
         except Exception as e:
             self.error.emit(f"分析失败: {str(e)}")

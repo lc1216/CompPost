@@ -13,6 +13,7 @@ from matplotlib.backends.backend_qtagg import NavigationToolbar2QT as Navigation
 from matplotlib.figure import Figure
 from matplotlib.ticker import ScalarFormatter
 from Trajtools.compute_worker import FunctionWorker
+from Trajtools.analysis import compute_connectivity
 
 COMMON_ANIONS = {'O', 'S', 'Se', 'F', 'Cl', 'Br', 'I', 'N'}
 
@@ -158,74 +159,13 @@ class Tab_Connectivity(QWidget):
         self.btn_calc.setEnabled(False)
         self.btn_calc.setText("⏳ Extracting Connectivity ...")
         self._worker = FunctionWorker(
-            lambda: self._compute_connectivity(coords, elements, cell, atom_labels,
+            lambda: compute_connectivity(coords, elements, cell, atom_labels,
                                                el1, el2, anion_filter, r_cut),
             parent=self,
         )
         self._worker.result.connect(self._on_connectivity_computed)
         self._worker.error.connect(self._on_connectivity_error)
         self._worker.start()
-
-    @staticmethod
-    def _compute_connectivity(coords, elements, cell, atom_labels, el1, el2, anion_filter, r_cut):
-        """纯计算：按共享阴离子数判定顶点/棱/面连接，并统计 d(M-M)。不访问 Qt 控件。"""
-        inv_cell = np.linalg.inv(cell)
-        indices_1 = np.where(elements == el1)[0]
-        indices_2 = np.where(elements == el2)[0]
-
-        cage_dict = {}
-        target_centers = sorted(list(set(np.concatenate([indices_1, indices_2]))))
-
-        for c_idx in target_centers:
-            c_frac = coords[c_idx] @ inv_cell
-            coordinating_anions = []
-            for a_idx, a_el in enumerate(elements):
-                if a_idx == c_idx: continue
-                if a_el != anion_filter: continue
-                delta_f = (coords[a_idx] @ inv_cell) - c_frac
-                delta_f -= np.round(delta_f)
-                dist = np.linalg.norm(delta_f @ cell)
-                if dist <= r_cut:
-                    coordinating_anions.append(a_idx)
-            cage_dict[c_idx] = set(coordinating_anions)
-
-        connectivity_records = []
-        counts_type = {"Corner-Sharing (CS)": 0, "Edge-Sharing (ES)": 0, "Face-Sharing (FS)": 0}
-        distances_by_type = defaultdict(list)
-
-        for i_pos, idx1 in enumerate(indices_1):
-            start_j = (i_pos + 1) if el1 == el2 else 0
-            for idx2 in indices_2[start_j:]:
-                if idx1 == idx2: continue
-
-                shared_anions = cage_dict[idx1].intersection(cage_dict[idx2])
-                n_shared = len(shared_anions)
-                if n_shared == 0: continue
-
-                if n_shared == 1:
-                    conn_type = "Corner-Sharing (CS)"
-                elif n_shared == 2:
-                    conn_type = "Edge-Sharing (ES)"
-                else:
-                    conn_type = "Face-Sharing (FS)"
-
-                counts_type[conn_type] += 1
-
-                delta_f = (coords[idx2] @ inv_cell) - (coords[idx1] @ inv_cell)
-                delta_f -= np.round(delta_f)
-                d_cc = np.linalg.norm(delta_f @ cell)
-                distances_by_type[conn_type].append(d_cc)
-
-                anion_str = ", ".join([atom_labels[a] for a in sorted(list(shared_anions))])
-                connectivity_records.append((
-                    atom_labels[idx1], atom_labels[idx2], conn_type, n_shared, anion_str, d_cc
-                ))
-
-        return {
-            "connectivity_records": connectivity_records,
-            "counts_type": counts_type,
-            "distances_by_type": {k: list(v) for k, v in distances_by_type.items()},
-        }
 
     def _reset_connectivity_button(self):
         self.btn_calc.setEnabled(True)

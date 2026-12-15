@@ -8,6 +8,7 @@ from PyQt6.QtCore import Qt
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 from Trajtools.compute_worker import FunctionWorker
+from Trajtools.analysis import compute_rdf
 
 class Tab1_RDF(QWidget):
     def __init__(self, parent=None):
@@ -156,58 +157,13 @@ class Tab1_RDF(QWidget):
         self.btn_calc1.setEnabled(False)
         self.btn_calc1.setText("⏳ Computing RDF ...")
         self._worker = FunctionWorker(
-            lambda: self._compute_rdf(coords, elements, cell, center_indices,
+            lambda: compute_rdf(coords, elements, cell, center_indices,
                                       target_mask, r_min, r_max, dr, sigma),
             parent=self,
         )
         self._worker.result.connect(self._on_rdf_computed)
         self._worker.error.connect(self._on_rdf_error)
         self._worker.start()
-
-    @staticmethod
-    def _compute_rdf(coords, elements, cell, center_indices, target_mask, r_min, r_max, dr, sigma):
-        """纯计算：最小镜像法统计对间距，归一化为 g(r) 并给出积分 N(r)。
-
-        不访问任何 Qt 控件。返回 None 表示截断范围内没有任何原子对。
-        """
-        inv_cell = np.linalg.inv(cell)
-        vol = np.abs(np.linalg.det(cell))
-        n_targets = np.sum(target_mask)
-        rho = n_targets / vol if vol > 0 else 1.0
-
-        bins = np.arange(r_min, r_max + dr, dr)
-        r_grid = 0.5 * (bins[:-1] + bins[1:])
-
-        all_dists = []
-        for c_idx in center_indices:
-            c_frac = coords[c_idx] @ inv_cell
-
-            sub_mask = target_mask.copy()
-            sub_mask[c_idx] = False
-            sub_indices = np.where(sub_mask)[0]
-            if len(sub_indices) == 0:
-                continue
-
-            delta_f = (coords[sub_indices] @ inv_cell) - c_frac
-            delta_f -= np.round(delta_f)
-            dists = np.linalg.norm(delta_f @ cell, axis=1)
-            valid = (dists >= r_min) & (dists <= r_max)
-            all_dists.extend(dists[valid])
-
-        if not all_dists:
-            return None
-
-        counts, _ = np.histogram(all_dists, bins=bins)
-        shell_vols = (4.0 / 3.0) * np.pi * (bins[1:] ** 3 - bins[:-1] ** 3)
-        ideal_counts = rho * shell_vols * len(center_indices)
-        gr = counts / ideal_counts if np.all(ideal_counts > 0) else counts.astype(float)
-
-        if sigma > 0:
-            from scipy.ndimage import gaussian_filter1d
-            gr = gaussian_filter1d(gr, sigma=sigma / dr)
-
-        nr = np.cumsum(counts) / float(len(center_indices))
-        return {"r_grid": r_grid, "gr": gr, "nr": nr}
 
     def _reset_rdf_button(self):
         self.btn_calc1.setEnabled(True)

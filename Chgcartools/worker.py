@@ -4,6 +4,8 @@ from Chgcartools.core import ChgcarParser
 
 class ChgcarLoadWorker(ComputeWorker):
 
+    result_contract = "Chgcar"
+
     def __init__(self, mode, paths):
         super().__init__()
         self.mode = mode      # "single" 或 "diff"
@@ -38,6 +40,6 @@ class ChgcarLoadWorker(ComputeWorker):
                     'diff_grid': None,
                     'is_locpot': False
                 }
-            self.result.emit(res)
+            self.publish_result(res)
         except Exception as e:
             self.error.emit(str(e))

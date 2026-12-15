@@ -12,15 +12,10 @@ from matplotlib.backends.backend_qtagg import NavigationToolbar2QT as Navigation
 from matplotlib.figure import Figure
 from matplotlib.ticker import ScalarFormatter
 
-try:
-    from scipy.spatial import ConvexHull
-    HAS_HULL = True
-except ImportError:
-    HAS_HULL = False
-
 COMMON_ANIONS = {'O', 'S', 'Se', 'F', 'Cl', 'Br', 'I', 'N'}
 
 from Trajtools.compute_worker import FunctionWorker
+from Trajtools.analysis import HAS_HULL, compute_strain
 
 
 class Tab4_Strain(QWidget):
@@ -176,50 +171,13 @@ class Tab4_Strain(QWidget):
         self.btn_calc.setEnabled(False)
         self.btn_calc.setText("⏳ Solving Polyhedral Shape ...")
         self._worker = FunctionWorker(
-            lambda: self._compute_strain(coords, elements, cell, atom_labels,
+            lambda: compute_strain(coords, elements, cell, atom_labels,
                                          center_indices, l_filter, r_min, r_max),
             parent=self,
         )
         self._worker.result.connect(self._on_strain_computed)
         self._worker.error.connect(self._on_strain_error)
         self._worker.start()
-
-    @staticmethod
-    def _compute_strain(coords, elements, cell, atom_labels, center_indices, l_filter, r_min, r_max):
-        """纯计算：逐中心原子构建凸包，求体积、表面积与球形度。不访问 Qt 控件。"""
-        inv_cell = np.linalg.inv(cell)
-        poly_data = []
-
-        for c_idx in center_indices:
-            c_label = atom_labels[c_idx]
-            c_pos = coords[c_idx]
-            c_frac = c_pos @ inv_cell
-
-            cluster_pts = []
-            for j in range(len(elements)):
-                if j == c_idx: continue
-                if l_filter != "All Elements" and elements[j] != l_filter: continue
-
-                delta_f = (coords[j] @ inv_cell) - c_frac
-                delta_f -= np.round(delta_f)
-                cart_vec = delta_f @ cell
-                dist = np.linalg.norm(cart_vec)
-                if r_min <= dist <= r_max:
-                    cluster_pts.append(c_pos + cart_vec)
-
-            cn = len(cluster_pts)
-            if cn >= 4:
-                try:
-                    hull = ConvexHull(cluster_pts)
-                    vol = hull.volume
-                    area = hull.area
-                    # 球形度 (Sphericity)
-                    sphericity = (np.pi**(1/3)) * ((6.0 * vol)**(2/3)) / area if area > 1e-4 else 0.0
-                    poly_data.append((c_label, cn, vol, area, sphericity))
-                except Exception:
-                    pass
-
-        return {"poly_data": poly_data}
 
     def _reset_strain_button(self):
         self.btn_calc.setEnabled(True)

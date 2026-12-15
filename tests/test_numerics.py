@@ -45,7 +45,7 @@ def test_unwrap_handles_per_frame_cell_changes():
 #   完美八面体的 q4、q6 有解析值；参数写反时结果会显著偏离。
 # ---------------------------------------------------------------------------
 def test_steinhardt_q4_q6_for_perfect_octahedron():
-    from Trajtools.tab_steinhardt import compute_local_steinhardt
+    from Trajtools.analysis import compute_local_steinhardt
 
     d = 1.0
     neighbors = np.array(
@@ -69,7 +69,7 @@ def test_steinhardt_q4_q6_for_perfect_octahedron():
 
 def test_steinhardt_is_orientation_invariant():
     """整体刚性旋转不应改变 q_l（球谐旋转不变性）。"""
-    from Trajtools.tab_steinhardt import compute_local_steinhardt
+    from Trajtools.analysis import compute_local_steinhardt
 
     d = 1.0
     neighbors = np.array(
@@ -211,7 +211,7 @@ def test_adaptive_mesh_has_floor_of_20():
 def test_rdf_compute_integrates_to_neighbour_count():
     import itertools
 
-    from Trajtools.tab_rdf import Tab1_RDF
+    from Trajtools.analysis import compute_rdf
 
     # 2x2x2 简单立方，间距 3 A，晶胞 6 A
     coords = np.array(
@@ -221,7 +221,7 @@ def test_rdf_compute_integrates_to_neighbour_count():
     cell = np.eye(3) * 6.0
     target_mask = np.ones(len(elements), dtype=bool)
 
-    payload = Tab1_RDF._compute_rdf(
+    payload = compute_rdf(
         coords, elements, cell, [0], target_mask,
         r_min=0.1, r_max=5.9, dr=0.05, sigma=0.0,
     )
@@ -240,7 +240,7 @@ def test_rdf_compute_integrates_to_neighbour_count():
 def test_voronoi_compute_returns_wigner_seitz_volume():
     import itertools
 
-    from Trajtools.tab_voronoi import Tab5_Voronoi
+    from Trajtools.analysis import compute_voronoi
 
     # 3x3x3 简单立方，晶格常数 2.5 A
     coords = np.array(
@@ -250,7 +250,7 @@ def test_voronoi_compute_returns_wigner_seitz_volume():
     cell = np.eye(3) * 7.5
     labels = [f"O{i+1}" for i in range(len(coords))]
 
-    payload = Tab5_Voronoi._compute_voronoi(
+    payload = compute_voronoi(
         coords, elements, cell, labels, [0], "All Elements", 0.01
     )
 
@@ -267,7 +267,7 @@ def test_extract_polyhedra_builds_isolated_poscar(monkeypatch):
     """验证切片产物的文件名与 POSCAR 内容（拦截写文件，避免触碰沙箱受限的临时目录）。"""
     import builtins
 
-    from Trajtools.tab_extract import Tab3_Extract
+    from Trajtools.analysis import extract_polyhedra
 
     written = {}
 
@@ -306,7 +306,7 @@ def test_extract_polyhedra_builds_isolated_poscar(monkeypatch):
     labels = ["Ti1", "O1", "O2", "O3", "O4"]
     cell = np.eye(3) * 20.0
 
-    payload = Tab3_Extract._extract_polyhedra(
+    payload = extract_polyhedra(
         coords, elements, cell, labels,
         "Ti", "O", 2.5, 5.0, True, "all", "OUT",
     )
@@ -321,7 +321,7 @@ def test_extract_polyhedra_builds_isolated_poscar(monkeypatch):
 
 
 def test_coord_compute_octahedron_angles_and_econ():
-    from Trajtools.tab_coord import Tab2_Coord
+    from Trajtools.analysis import compute_coordination
 
     d = 2.0
     coords = np.array([
@@ -332,7 +332,7 @@ def test_coord_compute_octahedron_angles_and_econ():
     labels = ["Ti1"] + [f"O{i+1}" for i in range(6)]
     cell = np.eye(3) * 30.0
 
-    payload = Tab2_Coord._compute_coordination(
+    payload = compute_coordination(
         coords, elements, cell, labels, [0], "O", 0.1, 3.0, 90.0
     )
 
@@ -350,7 +350,7 @@ def test_coord_compute_octahedron_angles_and_econ():
 
 
 def test_strain_compute_octahedron_volume_and_area():
-    from Trajtools.tab_strain import Tab4_Strain
+    from Trajtools.analysis import compute_strain
 
     d = 2.0
     coords = np.array([
@@ -361,7 +361,7 @@ def test_strain_compute_octahedron_volume_and_area():
     labels = ["Ti1"] + [f"O{i+1}" for i in range(6)]
     cell = np.eye(3) * 30.0
 
-    payload = Tab4_Strain._compute_strain(coords, elements, cell, labels, [0], "O", 0.1, 3.0)
+    payload = compute_strain(coords, elements, cell, labels, [0], "O", 0.1, 3.0)
 
     assert len(payload["poly_data"]) == 1
     lbl, cn, vol, area, sph = payload["poly_data"][0]
@@ -373,7 +373,7 @@ def test_strain_compute_octahedron_volume_and_area():
 
 
 def test_connectivity_classifies_corner_sharing():
-    from Trajtools.tab_connectivity import Tab_Connectivity
+    from Trajtools.analysis import compute_connectivity
 
     coords = np.array([
         [0.0, 0.0, 0.0],   # Ti1
@@ -386,7 +386,7 @@ def test_connectivity_classifies_corner_sharing():
     labels = ["Ti1", "Ti2", "O1", "O2", "O3"]
     cell = np.eye(3) * 20.0
 
-    payload = Tab_Connectivity._compute_connectivity(
+    payload = compute_connectivity(
         coords, elements, cell, labels, "Ti", "Ti", "O", 2.5
     )
 
@@ -400,7 +400,7 @@ def test_connectivity_classifies_corner_sharing():
 
 
 def test_connectivity_classifies_edge_sharing():
-    from Trajtools.tab_connectivity import Tab_Connectivity
+    from Trajtools.analysis import compute_connectivity
 
     coords = np.array([
         [0.0, 0.0, 0.0],   # Ti1
@@ -414,7 +414,7 @@ def test_connectivity_classifies_edge_sharing():
     labels = ["Ti1", "Ti2", "O1", "O2", "O3", "O4"]
     cell = np.eye(3) * 20.0
 
-    payload = Tab_Connectivity._compute_connectivity(
+    payload = compute_connectivity(
         coords, elements, cell, labels, "Ti", "Ti", "O", 2.5
     )
 
@@ -424,14 +424,14 @@ def test_connectivity_classifies_edge_sharing():
 
 
 def test_rdf_compute_returns_none_when_no_pairs():
-    from Trajtools.tab_rdf import Tab1_RDF
+    from Trajtools.analysis import compute_rdf
 
     coords = np.array([[0.0, 0.0, 0.0], [1.5, 0.0, 0.0]])
     elements = np.array(["Li", "Li"])
     cell = np.eye(3) * 20.0
     target_mask = np.ones(2, dtype=bool)
 
-    payload = Tab1_RDF._compute_rdf(
+    payload = compute_rdf(
         coords, elements, cell, [0], target_mask,
         r_min=0.1, r_max=1.0, dr=0.05, sigma=0.0,
     )

@@ -1,6 +1,8 @@
 """统一的后台计算线程基类。"""
 from PyQt6.QtCore import QThread, pyqtSignal
 
+from comppost_core.results import validate_result
+
 
 class ComputeWorker(QThread):
     """所有后台计算线程的基类。
@@ -17,7 +19,8 @@ class ComputeWorker(QThread):
        ``finished`` 语义被替换成自定义负载信号，视图侧与线程清理逻辑随之失配
        （历史上 ``AIMDtools``、``PolyStraintools``、``Chgcartools`` 都踩过）。
 
-    子类的 ``run()`` 应在结尾 ``self.result.emit(payload)``，异常时
+    子类的 ``run()`` 应在结尾通过 :meth:`publish_result` 发布结果（这样
+    :attr:`result_contract` 声明的字段契约会被真正校验），异常时
     ``self.error.emit(str(exc))``；长循环中可检查
     ``self.isInterruptionRequested()`` 以响应 :meth:`stop`。
     """
@@ -25,6 +28,21 @@ class ComputeWorker(QThread):
     result = pyqtSignal(dict)
     error = pyqtSignal(str)
     progress = pyqtSignal(str)
+
+    #: 结果契约的工具标识（见 ``comppost_core.results.RESULT_TYPES``）。
+    #: 设置后，:meth:`publish_result` 会在发射前校验必需字段。
+    result_contract = None
+
+    def publish_result(self, payload: dict):
+        """校验并发布结果负载。
+
+        ``result_contract`` 被设置时，先按 :func:`validate_result` 校验必需
+        字段；缺字段会抛出 ``ResultContractError``，由 ``run()`` 的异常处理
+        转为 ``error`` 信号 —— 而不是让视图在取值时收到一个残缺的 dict。
+        """
+        if self.result_contract:
+            validate_result(self.result_contract, payload)
+        self.result.emit(payload)
 
     def stop(self):
         """请求终止线程（协作式）。

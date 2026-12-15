@@ -11,6 +11,8 @@ except ImportError:
 
 class DynamicHopVoronoiWorker(ComputeWorker):
 
+    result_contract = "HopTrack"
+
     def __init__(self, p):
         super().__init__()
         self.p = p
@@ -147,6 +149,6 @@ class DynamicHopVoronoiWorker(ComputeWorker):
                 'N_tgt': N_tgt
             }
             self.progress.emit("✅ Dynamic hopping & Voronoi analysis completed!")
-            self.result.emit(result)
+            self.publish_result(result)
         except Exception as e:
             self.error.emit(f"Analysis failed: {str(e)}")

@@ -12,23 +12,11 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.backends.backend_qtagg import NavigationToolbar2QT as NavigationToolbar
 from matplotlib.figure import Figure
 from Trajtools.compute_worker import FunctionWorker
-
-try:
-    from scipy.spatial import Voronoi, ConvexHull
-    HAS_SCIPY_VORONOI = True
-except ImportError:
-    HAS_SCIPY_VORONOI = False
-
-def calculate_polygon_area_3d(pts):
-    """计算三维空间任意凸多边形平面的面积"""
-    if len(pts) < 3: return 0.0
-    v0 = pts[0]
-    area = 0.0
-    for i in range(1, len(pts) - 1):
-        v1 = pts[i] - v0
-        v2 = pts[i+1] - v0
-        area += 0.5 * np.linalg.norm(np.cross(v1, v2))
-    return area
+from Trajtools.analysis import (
+    HAS_SCIPY_VORONOI,
+    calculate_polygon_area_3d,
+    compute_voronoi,
+)
 
 class Tab5_Voronoi(QWidget):
     """
@@ -171,100 +159,13 @@ class Tab5_Voronoi(QWidget):
         self.btn_calc.setEnabled(False)
         self.btn_calc.setText("⏳ Solving Voronoi ...")
         self._worker = FunctionWorker(
-            lambda: self._compute_voronoi(coords, elements, cell, atom_labels,
+            lambda: compute_voronoi(coords, elements, cell, atom_labels,
                                           center_indices, l_filter, a_min),
             parent=self,
         )
         self._worker.result.connect(self._on_voronoi_computed)
         self._worker.error.connect(self._on_voronoi_error)
         self._worker.start()
-
-    @staticmethod
-    def _compute_voronoi(coords, elements, cell, atom_labels, center_indices, l_filter, a_min):
-        """纯计算：构建 3x3x3 超胞，求解中心胞原子的 Voronoi 拓扑与连通网络。
-
-        不访问任何 Qt 控件。
-        """
-        N_orig = len(coords)
-        super_pts = []
-        orig_indices = []
-
-        for ix in [-1, 0, 1]:
-            for iy in [-1, 0, 1]:
-                for iz in [-1, 0, 1]:
-                    shift = ix * cell[0] + iy * cell[1] + iz * cell[2]
-                    for idx, c in enumerate(coords):
-                        super_pts.append(c + shift)
-                        orig_indices.append(idx)
-
-        super_pts = np.array(super_pts)
-        orig_indices = np.array(orig_indices)
-
-        vor = Voronoi(super_pts)
-
-        voronoi_results = []
-        connectivity_pairs = []
-        index_histogram = defaultdict(int)
-        vols_list = []
-
-        # 中心胞原子的全局索引区间在原点偏移段 (ix=0, iy=0, iz=0)
-        center_block_offset = 13 * N_orig  # 3x3x3 中间第 14 个块为原点晶胞
-
-        for c_local_idx in center_indices:
-            c_global_idx = center_block_offset + c_local_idx
-            c_label = atom_labels[c_local_idx]
-
-            region_idx = vor.point_region[c_global_idx]
-            vert_indices = vor.regions[region_idx]
-
-            if -1 in vert_indices or len(vert_indices) < 4:
-                continue
-
-            cell_verts = vor.vertices[vert_indices]
-
-            try:
-                vor_vol = ConvexHull(cell_verts).volume
-            except Exception:
-                vor_vol = 0.0
-
-            n_poly = defaultdict(int)
-            valid_facets = 0
-            tot_surface_area = 0.0
-
-            for ridge_pts, ridge_verts in zip(vor.ridge_points, vor.ridge_vertices):
-                if c_global_idx in ridge_pts and -1 not in ridge_verts:
-                    other_pt = ridge_pts[0] if ridge_pts[1] == c_global_idx else ridge_pts[1]
-                    other_orig_idx = orig_indices[other_pt]
-                    other_elem = elements[other_orig_idx]
-
-                    if l_filter != "All Elements" and other_elem != l_filter:
-                        continue
-
-                    poly_pts = vor.vertices[ridge_verts]
-                    facet_area = calculate_polygon_area_3d(poly_pts)
-
-                    if facet_area >= a_min:
-                        valid_facets += 1
-                        tot_surface_area += facet_area
-                        n_poly[len(ridge_verts)] += 1
-
-                        inter_dist = np.linalg.norm(super_pts[c_global_idx] - super_pts[other_pt])
-                        connectivity_pairs.append((
-                            c_label, atom_labels[other_orig_idx], "Face-Sharing (FS)",
-                            facet_area, inter_dist,
-                        ))
-
-            index_str = f"<{n_poly[3]},{n_poly[4]},{n_poly[5]},{n_poly[6]}>"
-            voronoi_results.append((c_label, index_str, vor_vol, valid_facets, tot_surface_area))
-            index_histogram[index_str] += 1
-            if vor_vol > 0: vols_list.append(vor_vol)
-
-        return {
-            "voronoi_results": voronoi_results,
-            "connectivity_pairs": connectivity_pairs,
-            "index_histogram": dict(index_histogram),
-            "vols_list": vols_list,
-        }
 
     def _reset_voronoi_button(self):
         self.btn_calc.setEnabled(True)

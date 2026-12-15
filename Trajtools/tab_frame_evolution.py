@@ -1,6 +1,6 @@
 """逐帧 RDF / Voronoi 指标演化 tab。
 
-复用已有的纯计算内核（``Tab1_RDF._compute_rdf`` 与 ``Tab5_Voronoi._compute_voronoi``），
+纯计算内核位于 :mod:`Trajtools.analysis`（``compute_frame_series``），
 借助 :class:`Trajtools.trajectory.TrajectoryFrames` 的逐帧访问，把静态分析扩展成
 时间序列：
 
@@ -8,8 +8,6 @@
 * ``Voronoi: Mean Cell Volume`` —— 平均 Voronoi 胞体积
 * ``Voronoi: Dominant-Index Fraction`` —— 该帧内最常见拓扑指数所占比例（均匀性）
 """
-from collections import Counter
-
 import numpy as np
 
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton,
@@ -22,14 +20,13 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import ScalarFormatter
 
 from Trajtools.compute_worker import FunctionWorker
-from Trajtools.tab_rdf import Tab1_RDF
-from Trajtools.tab_voronoi import Tab5_Voronoi
-
-RDF_METRIC = "RDF: Coordination N(r_cut)"
-VOR_VOL_METRIC = "Voronoi: Mean Cell Volume (Å³)"
-VOR_FRAC_METRIC = "Voronoi: Dominant-Index Fraction"
-
-METRICS = [RDF_METRIC, VOR_VOL_METRIC, VOR_FRAC_METRIC]
+from Trajtools.analysis import (
+    METRICS,
+    RDF_METRIC,
+    VOR_FRAC_METRIC,
+    VOR_VOL_METRIC,
+    compute_frame_series,
+)
 
 
 class Tab_FrameEvolution(QWidget):
@@ -149,51 +146,10 @@ class Tab_FrameEvolution(QWidget):
         self.btn_calc.setEnabled(False)
         self.btn_calc.setText("⏳ Computing frame series ...")
         self._worker = FunctionWorker(
-            lambda: self._compute_series(traj, metric, center, ligand, r_cut), parent=self)
+            lambda: compute_frame_series(traj, metric, center, ligand, r_cut), parent=self)
         self._worker.result.connect(self._on_series_done)
         self._worker.error.connect(self._on_series_error)
         self._worker.start()
-
-    @staticmethod
-    def _compute_series(trajectory, metric, center_elem, ligand, r_cut):
-        """逐帧计算所选指标。不访问 Qt 控件。"""
-        elements, labels = trajectory.symbols_and_labels()
-        center_indices = list(np.where(elements == center_elem)[0])
-        if not center_indices:
-            raise ValueError(f"轨迹中没有 {center_elem!r} 原子")
-
-        target_mask = (np.ones(len(elements), dtype=bool) if ligand == "All"
-                       else (elements == ligand))
-
-        values = []
-        for _i, cell, _els, coords in trajectory.iter_frames():
-            if metric == RDF_METRIC:
-                payload = Tab1_RDF._compute_rdf(
-                    coords, elements, cell, center_indices, target_mask,
-                    r_min=0.1, r_max=r_cut, dr=0.05, sigma=0.0)
-                values.append(float(payload["nr"][-1]) if payload else np.nan)
-            elif metric in (VOR_VOL_METRIC, VOR_FRAC_METRIC):
-                payload = Tab5_Voronoi._compute_voronoi(
-                    coords, elements, cell, labels, center_indices, ligand, 0.01)
-                results = payload["voronoi_results"] if payload else []
-                if not results:
-                    values.append(np.nan)
-                elif metric == VOR_VOL_METRIC:
-                    values.append(float(np.mean([r[2] for r in results])))
-                else:
-                    idx_strings = [r[1] for r in results]
-                    counts = Counter(idx_strings)
-                    values.append(max(counts.values()) / len(idx_strings))
-            else:
-                raise ValueError(f"未知指标 {metric!r}")
-
-        return {
-            "y": np.asarray(values, dtype=float),
-            "metric": metric,
-            "center": center_elem,
-            "ligand": ligand,
-            "n_sites": len(center_indices),
-        }
 
     def _reset_series_button(self):
         self.btn_calc.setEnabled(True)

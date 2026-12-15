@@ -2,7 +2,7 @@
 import numpy as np
 import pytest
 
-from Trajtools.tab_order_evolution import Tab_OrderEvolution
+from Trajtools.analysis import compute_order_evolution
 from Trajtools.trajectory import build_trajectory
 from Trajtools.utils import TrajParser
 
@@ -88,7 +88,7 @@ def test_build_trajectory_returns_none_without_common_steps():
 def test_evolution_q4_q6_invariant_across_frames():
     traj = _make_trajectory([0.0, 25.0, 55.0, 80.0])
 
-    payload = Tab_OrderEvolution._compute_evolution(traj, "Ti", "O", 2.5)
+    payload = compute_order_evolution(traj, "Ti", "O", 2.5)
 
     assert len(payload["q4_mean"]) == 4
     assert payload["n_sites"] == 1
@@ -102,7 +102,7 @@ def test_evolution_q4_q6_invariant_across_frames():
 def test_evolution_rejects_unknown_species():
     traj = _make_trajectory([0.0])
     with pytest.raises(ValueError):
-        Tab_OrderEvolution._compute_evolution(traj, "Na", "O", 2.5)
+        compute_order_evolution(traj, "Na", "O", 2.5)
 
 
 # ---------------------------------------------------------------------------
@@ -110,10 +110,10 @@ def test_evolution_rejects_unknown_species():
 # ---------------------------------------------------------------------------
 def test_frame_evolution_rdf_coordination_is_constant():
     """刚性旋转不改变配位数：每帧都应为 6（八面体 6 个 O 在 2.0 Å）。"""
-    from Trajtools.tab_frame_evolution import RDF_METRIC, Tab_FrameEvolution
+    from Trajtools.analysis import RDF_METRIC, compute_frame_series
 
     traj = _make_trajectory([0.0, 30.0, 75.0])
-    payload = Tab_FrameEvolution._compute_series(traj, RDF_METRIC, "Ti", "O", 2.5)
+    payload = compute_frame_series(traj, RDF_METRIC, "Ti", "O", 2.5)
 
     y = payload["y"]
     assert len(y) == 3
@@ -121,27 +121,27 @@ def test_frame_evolution_rdf_coordination_is_constant():
 
 
 def test_frame_evolution_voronoi_fraction_and_volume():
-    from Trajtools.tab_frame_evolution import (
+    from Trajtools.analysis import (
         VOR_FRAC_METRIC,
         VOR_VOL_METRIC,
-        Tab_FrameEvolution,
+        compute_frame_series,
     )
 
     traj = _make_trajectory([0.0, 40.0])
 
-    frac = Tab_FrameEvolution._compute_series(traj, VOR_FRAC_METRIC, "Ti", "O", 3.0)["y"]
+    frac = compute_frame_series(traj, VOR_FRAC_METRIC, "Ti", "O", 3.0)["y"]
     # 只有一个中心胞 -> 该帧内所有胞共用一个拓扑指数 -> 占比恒为 1
     assert np.allclose(frac, 1.0), frac
 
-    vol = Tab_FrameEvolution._compute_series(traj, VOR_VOL_METRIC, "Ti", "O", 3.0)["y"]
+    vol = compute_frame_series(traj, VOR_VOL_METRIC, "Ti", "O", 3.0)["y"]
     assert np.all(vol > 0)
     # 刚性旋转不改变 Voronoi 胞体积
     assert np.allclose(vol, vol[0], rtol=1e-6), vol
 
 
 def test_frame_evolution_rejects_unknown_metric():
-    from Trajtools.tab_frame_evolution import Tab_FrameEvolution
+    from Trajtools.analysis import compute_frame_series
 
     traj = _make_trajectory([0.0])
     with pytest.raises(ValueError):
-        Tab_FrameEvolution._compute_series(traj, "nonsense", "Ti", "O", 3.0)
+        compute_frame_series(traj, "nonsense", "Ti", "O", 3.0)

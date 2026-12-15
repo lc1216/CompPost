@@ -156,3 +156,41 @@ def test_extra_keys_are_tolerated():
     payload = {name: 1 for name in RESULT_FIELDS["Chgcar"]}
     payload["a_future_field"] = object()
     assert validate_result("Chgcar", payload) is payload
+
+
+# ---------------------------------------------------------------------------
+# 运行时契约执行
+# ---------------------------------------------------------------------------
+def test_workers_declare_their_result_contract():
+    for tool_key in sorted(WORKER_CLASS_NAMES):
+        cls = _worker_class(tool_key)
+        assert cls.result_contract == tool_key, (cls.__name__, cls.result_contract)
+
+
+def test_publish_result_enforces_contract(qapp):
+    """缺必需字段时 publish_result 必须抛错，而不是把残缺 dict 发出去。"""
+    class _W(ComputeWorker):
+        result_contract = "PolyStrain"
+
+    w = _W()
+    emitted = []
+    w.result.connect(lambda payload: emitted.append(payload))
+
+    complete = {name: 1 for name in RESULT_FIELDS["PolyStrain"]}
+    w.publish_result(complete)
+    assert emitted == [complete]
+
+    incomplete = dict(complete)
+    incomplete.pop("freq_cm")
+    with pytest.raises(ResultContractError):
+        w.publish_result(incomplete)
+    # 校验失败的那次不应再发射结果
+    assert len(emitted) == 1
+
+
+def test_publish_result_without_contract_just_emits(qapp):
+    w = ComputeWorker()
+    emitted = []
+    w.result.connect(lambda payload: emitted.append(payload))
+    w.publish_result({"anything": 1})
+    assert emitted == [{"anything": 1}]

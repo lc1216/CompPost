@@ -18,6 +18,7 @@ except ImportError:
     HAS_KDE = False
 
 from Trajtools.compute_worker import FunctionWorker
+from Trajtools.analysis import compute_coordination
 
 
 class Tab2_Coord(QWidget):
@@ -243,7 +244,7 @@ class Tab2_Coord(QWidget):
         self.btn_calc_coord.setEnabled(False)
         self.btn_calc_coord.setText("⏳ Running Coordination Analysis ...")
         self._worker = FunctionWorker(
-            lambda: self._compute_coordination(coords, elements, cell, atom_labels,
+            lambda: compute_coordination(coords, elements, cell, atom_labels,
                                                center_indices, ligand_filter,
                                                r_min, r_max, ideal_target),
             parent=self,
@@ -251,69 +252,6 @@ class Tab2_Coord(QWidget):
         self._worker.result.connect(self._on_coordination_computed)
         self._worker.error.connect(self._on_coordination_error)
         self._worker.start()
-
-    @staticmethod
-    def _compute_coordination(coords, elements, cell, atom_labels, center_indices,
-                              ligand_filter, r_min, r_max, ideal_target):
-        """纯计算：键长、键角、Hoppe ECoN 与 Robinson/Baur 畸变。不访问 Qt 控件。"""
-        inv_cell = np.linalg.inv(cell)
-        bond_lengths_data, bond_angles_data = [], []
-        last_bond_lengths, last_bond_angles = [], []
-        site_correlations = []
-        econ_total_list = []
-
-        for c_idx in center_indices:
-            c_label = atom_labels[c_idx]
-            c_frac = coords[c_idx] @ inv_cell
-            coordinating_ligands = []
-            site_bonds = []
-
-            for j in range(len(elements)):
-                if j == c_idx: continue
-                if ligand_filter != "All Elements" and elements[j] != ligand_filter: continue
-                delta_f = (coords[j] @ inv_cell) - c_frac
-                delta_f -= np.round(delta_f)
-                cart_vec = delta_f @ cell
-                dist = np.linalg.norm(cart_vec)
-                if r_min <= dist <= r_max:
-                    site_bonds.append(dist)
-                    coordinating_ligands.append((atom_labels[j], cart_vec, dist))
-
-            # Hoppe 有效配位数 ECoN
-            if site_bonds:
-                arr = np.array(site_bonds)
-                d_min = np.min(arr)
-                d_av = np.sum(arr * np.exp(1.0 - (arr / d_min) ** 6)) / np.sum(np.exp(1.0 - (arr / d_min) ** 6))
-                w_i = np.exp(1.0 - (arr / d_av) ** 6)
-                econ_total_list.append(np.sum(w_i))
-
-                for k, (l_lbl, c_vec, d_val) in enumerate(coordinating_ligands):
-                    bond_lengths_data.append((c_label, l_lbl, d_val, w_i[k]))
-                    last_bond_lengths.append(d_val)
-
-            # 键角计算与畸变分析
-            n_l = len(coordinating_ligands)
-            if n_l >= 2:
-                for i in range(n_l):
-                    for j in range(i + 1, n_l):
-                        v1, v2 = coordinating_ligands[i][1], coordinating_ligands[j][1]
-                        cos_t = np.clip(np.dot(v1, v2) / (coordinating_ligands[i][2] * coordinating_ligands[j][2]), -1.0, 1.0)
-                        ang = np.degrees(np.arccos(cos_t))
-                        dev = np.abs(ang - ideal_target)
-                        bond_angles_data.append((c_label, f"{coordinating_ligands[i][0]}-{c_label}-{coordinating_ligands[j][0]}", ang, dev))
-                        last_bond_angles.append(ang)
-
-                        avg_d = 0.5 * (coordinating_ligands[i][2] + coordinating_ligands[j][2])
-                        site_correlations.append((c_label, avg_d, ang))
-
-        return {
-            "bond_lengths_data": bond_lengths_data,
-            "bond_angles_data": bond_angles_data,
-            "last_bond_lengths": last_bond_lengths,
-            "last_bond_angles": last_bond_angles,
-            "site_correlations": site_correlations,
-            "econ_total_list": econ_total_list,
-        }
 
     def _reset_coord_button(self):
         self.btn_calc_coord.setEnabled(True)

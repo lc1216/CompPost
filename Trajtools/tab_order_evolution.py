@@ -16,7 +16,7 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import ScalarFormatter
 
 from Trajtools.compute_worker import FunctionWorker
-from Trajtools.tab_steinhardt import compute_local_steinhardt, HAS_SCIPY
+from Trajtools.analysis import HAS_SCIPY, compute_order_evolution
 
 
 class Tab_OrderEvolution(QWidget):
@@ -125,42 +125,10 @@ class Tab_OrderEvolution(QWidget):
         self.btn_calc.setEnabled(False)
         self.btn_calc.setText("⏳ Computing evolution ...")
         self._worker = FunctionWorker(
-            lambda: self._compute_evolution(traj, center, ligand, r_max), parent=self)
+            lambda: compute_order_evolution(traj, center, ligand, r_max), parent=self)
         self._worker.result.connect(self._on_evolution_done)
         self._worker.error.connect(self._on_evolution_error)
         self._worker.start()
-
-    @staticmethod
-    def _compute_evolution(trajectory, center_elem, ligand_filter, r_max):
-        """逐帧计算 q4/q6（对中心原子取平均与标准差）。不访问 Qt 控件。"""
-        elements, _labels = trajectory.symbols_and_labels()
-        center_indices = list(np.where(elements == center_elem)[0])
-        if not center_indices:
-            raise ValueError(f"轨迹中没有 {center_elem!r} 原子")
-
-        q4_frames, q6_frames, cn_frames = [], [], []
-        for _i, cell, _els, coords in trajectory.iter_frames():
-            q, cn_arr = compute_local_steinhardt(
-                coords, elements, cell, center_indices,
-                ligand_filter=ligand_filter, r_max=r_max, l_list=(4, 6))
-            q4_frames.append(np.asarray(q[4], dtype=float))
-            q6_frames.append(np.asarray(q[6], dtype=float))
-            cn_frames.append(float(np.mean(cn_arr)))
-
-        q4_all = np.vstack(q4_frames)          # (n_frames, n_sites)
-        q6_all = np.vstack(q6_frames)
-
-        return {
-            "q4_mean": q4_all.mean(axis=1),
-            "q4_std": q4_all.std(axis=1),
-            "q6_mean": q6_all.mean(axis=1),
-            "q6_std": q6_all.std(axis=1),
-            "cn_mean": np.asarray(cn_frames),
-            "steps": list(trajectory.steps),
-            "center": center_elem,
-            "ligand": ligand_filter,
-            "n_sites": len(center_indices),
-        }
 
     def _reset_evolution_button(self):
         self.btn_calc.setEnabled(True)

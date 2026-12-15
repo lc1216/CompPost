@@ -59,6 +59,8 @@ def unwrap_trajectory_cartesian(raw_cart_all, cell_data, idx_cell):
 
 class PolyStrainWorker(ComputeWorker):
 
+    result_contract = "PolyStrain"
+
     def __init__(self, p):
         super().__init__()
         self.p = p
@@ -217,6 +219,6 @@ class PolyStrainWorker(ComputeWorker):
                 'targetIndices': targetIndices
             }
             self.progress.emit("✅ Dynamic polyhedral analysis complete!")
-            self.result.emit(result)
+            self.publish_result(result)
         except Exception as e:
             self.error.emit(f"Calculation failed: {str(e)}")
