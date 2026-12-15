@@ -493,9 +493,9 @@ class AIMDCalcWorker(ComputeWorker):
             n_window_frames = win_frames.shape[0]
 
             if block_count_requested < 2:
-                block_note = "Block count < 2：未计算分块误差。"
+                block_note = "Block count < 2: block error disabled."
             elif n_window_frames < 2:
-                block_note = "分析窗口过短，无法分块。"
+                block_note = "Analysis window too short for block analysis."
             else:
                 min_frames = max(fit_hi_idx + 1, 3)
                 max_blocks = n_window_frames // min_frames
@@ -531,13 +531,13 @@ class AIMDCalcWorker(ComputeWorker):
                                            if block_D_mean > 0 else None)
                     if block_count_used < block_count_requested:
                         block_note = (
-                            f"拟合窗口相对轨迹过长，区块数已自动由 "
-                            f"{block_count_requested} 减为 {block_count_used}"
-                            "（每块必须容纳所选拟合窗口）。")
+                            f"Fit window too long for {block_count_requested} blocks; "
+                            f"block count reduced to {block_count_used} "
+                            "(each block must contain the selected fit window).")
                 else:
                     block_note = (
-                        "拟合窗口过长：每个区块不足以容纳所选拟合窗口。"
-                        "请减小 Fit Upper (%) 后重新计算分块误差。")
+                        "Fit window too long: fewer than 2 blocks can contain the "
+                        "selected fit window. Reduce Fit Upper (%) and rerun.")
 
             fit_diag = {
                 'msd_mode': msd_mode,

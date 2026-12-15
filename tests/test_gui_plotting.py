@@ -347,6 +347,9 @@ def test_aimd_fit_diagnostics_controls_and_plots(qapp):
 
     w = AIMDMainWidget()
     try:
+        from PyQt6.QtWidgets import QScrollArea
+
+        assert len(w.findChildren(QScrollArea)) >= 2  # 参数与指标面板可滚动
         assert w.spin_fit_lo.value() == 0.0
         assert w.spin_fit_hi.value() == 100.0
         assert w.cb_space.currentText() == "3D (xyz)"

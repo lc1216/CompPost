@@ -191,6 +191,13 @@ def test_block_count_auto_reduces_or_is_unavailable(qapp):
     assert d2["block_note"]
 
 
+def test_block_note_is_ascii_for_matplotlib(qapp):
+    """block_note 会画在 Matplotlib 图上，必须是 ASCII，避免字体缺字形显示方框。"""
+    out = _run(_params(fitLoPct=0, fitHiPct=100, blockCount=4))
+    note = out["fit_diagnostics"]["block_note"]
+    assert note and note.isascii()
+
+
 def test_tamsd_block_analysis(qapp):
     out = _run(_params(msdMode="tamsd", fitLoPct=5, fitHiPct=20, blockCount=4))
     d = out["fit_diagnostics"]

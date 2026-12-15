@@ -4,7 +4,8 @@ import numpy as np
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, 
                              QLabel, QFileDialog, QMessageBox, QGroupBox, 
                              QComboBox, QLineEdit, QDoubleSpinBox, QSpinBox, QDialog,
-                             QCheckBox)
+                             QCheckBox, QScrollArea, QFrame, QSizePolicy)
+from PyQt6.QtCore import Qt
 import matplotlib
 matplotlib.use('QtAgg')
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
@@ -53,7 +54,8 @@ class AIMDMainWidget(QWidget):
         main_layout.setSpacing(12)
 
         # ================= 左侧控制面板布局 =================
-        panel_left = QWidget(); panel_left.setFixedWidth(380)
+        panel_left = QWidget()
+        panel_left.setMinimumWidth(360)
         lay_left = QVBoxLayout(panel_left)
         lay_left.setSpacing(8)
         
@@ -86,16 +88,19 @@ class AIMDMainWidget(QWidget):
         self.cb_elem = QComboBox(); self.cb_elem.addItem("- Wait -")
         lay_p.addWidget(self.cb_elem, 0, 1)
 
-        lay_p.addWidget(QLabel("Framework Anion / Motif:"), 1, 0)
+        lay_p.addWidget(QLabel("Anion / Motif:"), 1, 0)
         self.cb_anion = QComboBox()
         self.cb_anion.setEditable(True)  # 支持用户手动输入自定义基团或混合阴离子
         self.cb_anion.addItems([
             "O", "S", "F", "Cl", "O, F", "O, S",
             "PO4 (Phosphate)", "SO4 (Sulfate)", "SiO4 (Silicate)", "VO4 (Vanadate)"
         ])
+        self.cb_anion.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.cb_anion.setMinimumContentsLength(8)
         lay_p.addWidget(self.cb_anion, 1, 1)
 
-        lay_p.addWidget(QLabel("Cage Cutoff R_cut (Å):"), 2, 0)
+        lay_p.addWidget(QLabel("Cage Cutoff (Å):"), 2, 0)
         self.spin_rcut = QDoubleSpinBox()
         self.spin_rcut.setRange(1.0, 8.0); self.spin_rcut.setValue(3.0); self.spin_rcut.setSingleStep(0.1)
         lay_p.addWidget(self.spin_rcut, 2, 1)
@@ -113,7 +118,7 @@ class AIMDMainWidget(QWidget):
         lay_p.addWidget(self.spin_start, 5, 1)
 
         # 勾选后以 Start Frame 的结构为位移原点：该帧处 MSD / RMSD 恒为 0
-        self.chk_origin = QCheckBox("Take Start Frame as origin (MSD/RMSD = 0)")
+        self.chk_origin = QCheckBox("Start frame = origin")
         self.chk_origin.setToolTip(
             "勾选：以 Start Frame 的结构为参考，MSD / RMSD 在该帧为 0，\n"
             "拟合与扩散系数只反映截取窗口内的演化。\n"
@@ -126,12 +131,18 @@ class AIMDMainWidget(QWidget):
 
         self.cb_com = QComboBox()
         self.cb_com.addItems(['None', 'Fix Framework Drift', 'Fix All Atoms Drift'])
+        self.cb_com.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.cb_com.setMinimumContentsLength(10)
         self.cb_com.setCurrentText('Fix Framework Drift')
         lay_p.addWidget(QLabel("COM Drift Fix:"), 8, 0); lay_p.addWidget(self.cb_com, 8, 1)
 
         lay_p.addWidget(QLabel("MSD Mode:"), 9, 0)
         self.cb_msd = QComboBox()
         self.cb_msd.addItems(['Single-origin', 'Time-averaged (TAMSD)'])
+        self.cb_msd.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.cb_msd.setMinimumContentsLength(9)
         self.cb_msd.setToolTip(
             "Single-origin: 只以参考帧为起点（经典单时间原点 MSD）。\n"
             "Time-averaged (TAMSD): 对所有时间起点求平均，曲线更平滑、统计更稳健。\n"
@@ -163,6 +174,9 @@ class AIMDMainWidget(QWidget):
         lay_p.addWidget(QLabel("Diffusion Space:"), 11, 0)
         self.cb_space = QComboBox()
         self.cb_space.addItems(list(DIFFUSION_SPACES.keys()))
+        self.cb_space.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.cb_space.setMinimumContentsLength(8)
         self.cb_space.setToolTip(
             "按 D = slope / (2d) 选择纳入 MSD 求和的笛卡尔分量：\n"
             "3D (xyz) 除以 6；2D (xy/xz/yz) 除以 4；1D 单方向除以 2。\n"
@@ -184,6 +198,9 @@ class AIMDMainWidget(QWidget):
         lay_super_mode = QHBoxLayout()
         self.cb_super = QComboBox()
         self.cb_super.addItems(['Avg Framework + Target (POSCAR)', 'Avg Framework + Density (CHGCAR)', 'Target Only (POSCAR)'])
+        self.cb_super.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.cb_super.setMinimumContentsLength(12)
         self.btn_super_setup = QPushButton("⚙️️")
         self.btn_super_setup.clicked.connect(self.open_superpose_setup)
         lay_super_mode.addWidget(self.cb_super, 3); lay_super_mode.addWidget(self.btn_super_setup, 1)
@@ -257,8 +274,16 @@ class AIMDMainWidget(QWidget):
 
         # 右侧指标卡 (扩充各向异性张量指标)
         gb_data = QGroupBox("Physicochemical & Tensor Metrics")
-        gb_data.setFixedWidth(260)
-        lay_data = QVBoxLayout(gb_data)
+        gb_data.setFixedWidth(310)
+        lay_gb_data = QVBoxLayout(gb_data)
+        lay_gb_data.setContentsMargins(6, 6, 6, 6)
+        metrics_scroll = QScrollArea()
+        metrics_scroll.setWidgetResizable(True)
+        metrics_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        metrics_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        metrics_widget = QWidget()
+        lay_data = QVBoxLayout(metrics_widget)
+        lay_data.setContentsMargins(2, 2, 2, 2)
         lay_data.setSpacing(5)
         
         labels = [
@@ -293,8 +318,18 @@ class AIMDMainWidget(QWidget):
         lay_data.addWidget(self.spin_z)
 
         lay_data.addStretch()
+        metrics_scroll.setWidget(metrics_widget)
+        lay_gb_data.addWidget(metrics_scroll)
         layout_right.addWidget(gb_plots, 1); layout_right.addWidget(gb_data, 0)
-        main_layout.addWidget(panel_left); main_layout.addWidget(panel_right, 1)
+
+        # 左侧参数面板较高：放进滚动区，避免小屏/高缩放下底部按钮被裁切
+        scroll_left = QScrollArea()
+        scroll_left.setWidgetResizable(True)
+        scroll_left.setFixedWidth(430)
+        scroll_left.setFrameShape(QFrame.Shape.NoFrame)
+        scroll_left.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        scroll_left.setWidget(panel_left)
+        main_layout.addWidget(scroll_left); main_layout.addWidget(panel_right, 1)
 
         self.ax_top.set_title("Mean Square Displacement (MSD) & Crystal Axis Components")
         self.ax_top.grid(True); self.ax_bot.set_title("Root Mean Square Deviation (RMSD)"); self.ax_bot.grid(True)
