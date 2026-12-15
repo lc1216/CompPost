@@ -41,10 +41,10 @@ class Tab_FrameEvolution(QWidget):
 
     def closeEvent(self, event):
         """关闭时终止仍在运行的演化计算线程。"""
+        from comppost_core.worker import shutdown_worker
         w = getattr(self, '_worker', None)
-        if w is not None and w.isRunning():
-            w.requestInterruption()
-            w.wait(3000)
+        shutdown_worker(w)
+        if w is not None:
             w.deleteLater()
             self._worker = None
         super().closeEvent(event)
@@ -146,7 +146,11 @@ class Tab_FrameEvolution(QWidget):
         self.btn_calc.setEnabled(False)
         self.btn_calc.setText("⏳ Computing frame series ...")
         self._worker = FunctionWorker(
-            lambda: compute_frame_series(traj, metric, center, ligand, r_cut), parent=self)
+            lambda: compute_frame_series(
+                traj, metric, center, ligand, r_cut,
+                cancel_check=lambda: self._worker is not None and self._worker.isInterruptionRequested()),
+            required_fields=('y', 'metric', 'center', 'ligand', 'n_sites'), label='FrameSeries',
+            parent=self)
         self._worker.result.connect(self._on_series_done)
         self._worker.error.connect(self._on_series_error)
         self._worker.start()

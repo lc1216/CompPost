@@ -30,10 +30,10 @@ class Tab_Connectivity(QWidget):
 
     def closeEvent(self, event):
         """关闭时终止仍在运行的 Connectivity 计算线程。"""
+        from comppost_core.worker import shutdown_worker
         w = getattr(self, '_worker', None)
-        if w is not None and w.isRunning():
-            w.requestInterruption()
-            w.wait(3000)
+        shutdown_worker(w)
+        if w is not None:
             w.deleteLater()
             self._worker = None
         super().closeEvent(event)
@@ -159,8 +159,11 @@ class Tab_Connectivity(QWidget):
         self.btn_calc.setEnabled(False)
         self.btn_calc.setText("⏳ Extracting Connectivity ...")
         self._worker = FunctionWorker(
-            lambda: compute_connectivity(coords, elements, cell, atom_labels,
-                                               el1, el2, anion_filter, r_cut),
+            lambda: compute_connectivity(
+                coords, elements, cell, atom_labels,
+                el1, el2, anion_filter, r_cut,
+                cancel_check=lambda: self._worker is not None and self._worker.isInterruptionRequested()),
+            required_fields=('connectivity_records', 'counts_type', 'distances_by_type'), label='Connectivity',
             parent=self,
         )
         self._worker.result.connect(self._on_connectivity_computed)

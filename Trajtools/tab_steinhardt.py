@@ -5,7 +5,7 @@ from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPu
                              QLabel, QFileDialog, QMessageBox, QGroupBox, 
                              QComboBox, QDoubleSpinBox, QTableWidget,
                              QTableWidgetItem, QHeaderView, QLineEdit, QSplitter)
-from PyQt6.QtCore import Qt, QThread, pyqtSignal
+from PyQt6.QtCore import Qt
 import matplotlib
 matplotlib.use('qtagg')
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
@@ -14,31 +14,7 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import ScalarFormatter
 
 from Trajtools.analysis import HAS_SCIPY, compute_local_steinhardt
-
-
-class _SteinhardtWorker(QThread):
-    """后台执行最耗时的局部 Steinhardt 序参量计算，避免阻塞界面线程。"""
-
-    # 自定义完成信号：传递 (q4, q6, cn, center_indices)。命名为 result 避免遮蔽 QThread.finished。
-    result = pyqtSignal(object, object, object, object)
-    error = pyqtSignal(str)
-
-    def __init__(self, coords, elements, cell, center_indices, ligand_filter, r_max, parent=None):
-        super().__init__(parent)
-        self._args = (coords, elements, cell, center_indices, ligand_filter, r_max)
-
-    def run(self):
-        try:
-            coords, elements, cell, center_indices, ligand_filter, r_max = self._args
-            q_dict, cn_arr = compute_local_steinhardt(
-                coords, elements, cell, center_indices,
-                ligand_filter=ligand_filter, r_max=r_max, l_list=(4, 6)
-            )
-            q4_arr = np.array(q_dict[4])
-            q6_arr = np.array(q_dict[6])
-            self.result.emit(q4_arr, q6_arr, cn_arr, center_indices)
-        except Exception as e:
-            self.error.emit(str(e))
+from comppost_core.worker import FunctionWorker
 
 
 class Tab_Steinhardt(QWidget):
@@ -54,10 +30,10 @@ class Tab_Steinhardt(QWidget):
 
     def closeEvent(self, event):
         """控件关闭时优雅终止仍在运行的后台 Steinhardt 计算线程。"""
+        from comppost_core.worker import shutdown_worker
         w = getattr(self, '_worker', None)
-        if w is not None and w.isRunning():
-            w.requestInterruption()
-            w.wait(3000)
+        shutdown_worker(w)
+        if w is not None:
             w.deleteLater()
             self._worker = None
         super().closeEvent(event)
@@ -178,11 +154,24 @@ class Tab_Steinhardt(QWidget):
         # 后台线程执行最耗时的 q4/q6 计算，避免阻塞界面
         self.btn_calc.setEnabled(False)
         self.btn_calc.setText("⏳ Computing Steinhardt ...")
-        self._worker = _SteinhardtWorker(
-            self.coords, self.elements, self.cell, center_indices,
-            ligand_filter=l_choice, r_max=r_max
-        )
-        self._worker.setParent(self)
+        coords = self.coords
+        elements = self.elements
+        cell = self.cell
+
+        def _compute_steinhardt():
+            q_dict, cn_arr = compute_local_steinhardt(
+                coords, elements, cell, center_indices,
+                ligand_filter=l_choice, r_max=r_max, l_list=(4, 6),
+                cancel_check=lambda: self._worker is not None and self._worker.isInterruptionRequested(),
+            )
+            return {
+                'q4': np.array(q_dict[4]),
+                'q6': np.array(q_dict[6]),
+                'cn': cn_arr,
+                'center_indices': center_indices,
+            }
+
+        self._worker = FunctionWorker(_compute_steinhardt, parent=self, required_fields=("q4", "q6", "cn", "center_indices"), label="Steinhardt")
         self._worker.result.connect(self._on_steinhardt_done)
         self._worker.error.connect(lambda e: (
             self.btn_calc.setEnabled(True),
@@ -191,7 +180,11 @@ class Tab_Steinhardt(QWidget):
         ))
         self._worker.start()
 
-    def _on_steinhardt_done(self, q4_arr, q6_arr, cn_arr, center_indices):
+    def _on_steinhardt_done(self, payload):
+        q4_arr = payload['q4']
+        q6_arr = payload['q6']
+        cn_arr = payload['cn']
+        center_indices = payload['center_indices']
         self.btn_calc.setEnabled(True)
         self.btn_calc.setText("⚡ Evaluate Steinhardt Order Parameters")
         c_choice = self._s_center

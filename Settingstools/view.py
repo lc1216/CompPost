@@ -114,12 +114,23 @@ class SettingsMainWidget(QWidget):
         self.current_theme = self.cb_theme.currentText()
         self.current_font = self.cb_font.currentText()
         self.current_size = self.spin_size.value()
-        ThemeManager.apply_theme(self.current_theme, self.current_font, self.current_size)
+        ok = ThemeManager.apply_theme(self.current_theme, self.current_font, self.current_size)
         self.theme_applied.emit(self.current_theme, self.current_font, self.current_size)
-        QMessageBox.information(self.window(), "Success", f"主题 [{self.current_theme}] 已成功应用并持久化保存！")
+        if ok:
+            QMessageBox.information(self.window(), "Success", f"主题 [{self.current_theme}] 已成功应用并持久化保存！")
+        else:
+            QMessageBox.warning(
+                self.window(), "Settings Not Saved",
+                f"Theme was applied, but settings could not be saved:\n{ThemeManager.last_error}")
 
     @staticmethod
     def apply_settings(theme_name, font_family, font_size, show_msg=False, parent_window=None):
-        ThemeManager.apply_theme(theme_name, font_family, font_size)
+        ok = ThemeManager.apply_theme(theme_name, font_family, font_size)
         if show_msg and parent_window:
-            QMessageBox.information(parent_window, "Success", f"Theme [{theme_name}] applied successfully!")
+            if ok:
+                QMessageBox.information(parent_window, "Success", f"Theme [{theme_name}] applied successfully!")
+            else:
+                QMessageBox.warning(
+                    parent_window, "Settings Not Saved",
+                    f"Theme was applied, but settings could not be saved:\n{ThemeManager.last_error}")
+        return ok

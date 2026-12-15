@@ -1,11 +1,15 @@
 import os
 import json
+import tempfile
 import matplotlib
 import matplotlib.pyplot as plt
 from PyQt6.QtWidgets import QApplication
 from PyQt6.QtGui import QFont
 
 CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".comppost_settings.json")
+DEFAULT_THEME = "5. Nord (北欧极光冷蓝)"
+DEFAULT_FONT = "Segoe UI"
+DEFAULT_SIZE = 10
 
 # 调色板定义: [window_bg, text_color, card_bg, card_text, border, hover_bg, hover_text, active_border, accent]
 PALETTES = {
@@ -21,39 +25,91 @@ PALETTES = {
 class ThemeManager:
     """主题配置、QSS 生成与 Matplotlib 联动管理器"""
 
+    last_error = None
+
+    @staticmethod
+    def _valid_theme_name(name):
+        return isinstance(name, str) and name.split(".")[0].strip() in PALETTES
+
     @staticmethod
     def load_saved_config():
-        """读取本地持久化设置，若不存在则返回默认值"""
-        defaults = {
-            "theme": "5. Nord (北欧极光冷蓝)",
-            "font": "Segoe UI",
-            "size": 10
-        }
-        if os.path.exists(CONFIG_PATH):
-            try:
-                with open(CONFIG_PATH, 'r', encoding='utf-8') as f:
-                    cfg = json.load(f)
-                    defaults.update(cfg)
-            except Exception:
-                pass
+        """读取本地持久化设置；无效/损坏的配置会回退默认值并通过 last_error 说明原因。"""
+        defaults = {"theme": DEFAULT_THEME, "font": DEFAULT_FONT, "size": DEFAULT_SIZE}
+        if not os.path.exists(CONFIG_PATH):
+            return defaults
+        try:
+            with open(CONFIG_PATH, 'r', encoding='utf-8') as f:
+                cfg = json.load(f)
+            if not isinstance(cfg, dict):
+                raise ValueError("settings root must be a JSON object")
+            theme = cfg.get("theme")
+            if ThemeManager._valid_theme_name(theme):
+                defaults["theme"] = theme
+            font = cfg.get("font")
+            if isinstance(font, str) and font.strip():
+                defaults["font"] = font.strip()
+            size = cfg.get("size")
+            if isinstance(size, (int, float)) and not isinstance(size, bool):
+                if 6 <= size <= 72:
+                    defaults["size"] = int(size)
+            ThemeManager.last_error = None
+        except Exception as exc:
+            ThemeManager.last_error = f"load config failed: {exc}"
         return defaults
 
     @staticmethod
     def save_config(theme_name, font_family, font_size):
-        """保存配置到本地文件"""
-        cfg = {"theme": theme_name, "font": font_family, "size": font_size}
+        """Validate settings and save atomically; returns True on success."""
         try:
-            with open(CONFIG_PATH, 'w', encoding='utf-8') as f:
-                json.dump(cfg, f, indent=4)
-        except Exception:
-            pass
+            if not ThemeManager._valid_theme_name(theme_name):
+                raise ValueError(f"unknown theme: {theme_name!r}")
+            if not isinstance(font_family, str) or not font_family.strip():
+                raise ValueError("font family must be a non-empty string")
+            try:
+                size_int = int(font_size)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"invalid font size: {font_size!r}") from exc
+            if not 6 <= size_int <= 72:
+                raise ValueError(f"font size out of range (6-72): {size_int}")
+            cfg = {"theme": theme_name, "font": font_family.strip(), "size": size_int}
+            directory = os.path.dirname(CONFIG_PATH) or "."
+            fd, tmp_path = tempfile.mkstemp(
+                prefix=".comppost_settings_", suffix=".tmp", dir=directory)
+            try:
+                with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                    json.dump(cfg, f, indent=4)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp_path, CONFIG_PATH)
+            except Exception:
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
+                raise
+            ThemeManager.last_error = None
+            return True
+        except Exception as exc:
+            ThemeManager.last_error = f"save config failed: {exc}"
+            return False
 
     @staticmethod
     def apply_theme(theme_name, font_family, font_size, update_mpl=True):
-        """同时刷新 Qt 界面风格与 Matplotlib 绘图参数"""
+        """同时刷新 Qt 界面风格与 Matplotlib 绘图参数；返回配置是否成功持久化。"""
         app = QApplication.instance()
         if not app:
-            return
+            return False
+        if not ThemeManager._valid_theme_name(theme_name):
+            theme_name = DEFAULT_THEME
+        if not isinstance(font_family, str) or not font_family.strip():
+            font_family = DEFAULT_FONT
+        font_family = font_family.strip()
+        try:
+            font_size = int(font_size)
+        except (TypeError, ValueError):
+            font_size = DEFAULT_SIZE
+        if not 6 <= font_size <= 72:
+            font_size = DEFAULT_SIZE
 
         app.setFont(QFont(font_family, font_size))
         idx = theme_name.split(".")[0].strip()
@@ -196,4 +252,4 @@ class ThemeManager:
                 'text.color': c[1]
             })
 
-        ThemeManager.save_config(theme_name, font_family, font_size)
+        return ThemeManager.save_config(theme_name, font_family, font_size)

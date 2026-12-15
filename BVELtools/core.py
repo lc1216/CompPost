@@ -20,65 +20,102 @@ class BVELParser:
     """晶格参数提取与 CFL/CIF 混合解析器"""
 
     @staticmethod
-    def parse_structure(filepath):
-        """解析结构文件，提取元素、晶格参数、原子坐标与初始价态"""
-        with open(filepath, 'r', encoding='utf-8', errors='ignore') as f:
-            lines = [l.strip('\n') for l in f.readlines()]
+    def normalize_valence(text):
+        """Normalize an oxidation-state token to BVEL format (e.g. ``+2``)."""
+        s = str(text).strip()
+        if not re.fullmatch(r'[+-]?\d+', s):
+            raise ValueError(f"Invalid oxidation state: {text!r} (expected e.g. '+1' or '-2').")
+        if s[0] not in '+-':
+            s = '+' + s
+        return s
 
-        ext = os.path.splitext(filepath)[1].lower()
+    @staticmethod
+    def _parse_text_lines(lines):
+        """Text fallback parser for CFL-like files.
+
+        Returns ``(valences, cell_lengths, angles, cell_found)``.  Cell lengths
+        are reported as *not found* instead of silently using 10 Å defaults.
+        """
         valences = {}
-        detected_atoms = []
         cell_lengths = [10.0, 10.0, 10.0]
+        angles = [90.0, 90.0, 90.0]
+        cell_found = False
 
-        # 尝试通过 pymatgen 进行精确高阶晶体学提取
-        try:
-            from pymatgen.core import Structure
-            struct = Structure.from_file(filepath)
-            cell_lengths = [struct.lattice.a, struct.lattice.b, struct.lattice.c]
-            unique_species = list(dict.fromkeys([site.specie.symbol for site in struct]))
-            for sp in unique_species:
-                valences[sp] = DEFAULT_VALENCES.get(sp, "+1")
-            return lines, valences, cell_lengths, True
-        except Exception:
-            pass
-
-        # 降级兼容：纯文本正则提取
         for line in lines:
             line_str = line.strip()
-            # 匹配 CFL 中的 Cell 参数行
-            if line_str.lower().startswith('cell ') or line_str.lower().startswith('cell_parameters'):
+            low = line_str.lower()
+            if low.startswith('cell ') or low.startswith('cell_parameters'):
                 parts = line_str.split()
                 if len(parts) >= 4:
                     try:
                         cell_lengths = [float(parts[1]), float(parts[2]), float(parts[3])]
+                        cell_found = True
                     except ValueError:
                         pass
-
-            # 匹配 Atom 行
-            if line_str.lower().startswith('atom '):
+                if len(parts) >= 7:
+                    try:
+                        angles = [float(parts[4]), float(parts[5]), float(parts[6])]
+                    except ValueError:
+                        pass
+            if low.startswith('atom '):
                 parts = line_str.split()
                 if len(parts) >= 3:
-                    m = re.match(r'^([A-Za-z]+)(.*)$', parts[2])
-                    if m:
-                        elem = m.group(1)
-                        exist_v = m.group(2)
-                        detected_atoms.append(elem)
-                        if elem not in valences:
-                            valences[elem] = exist_v if exist_v else DEFAULT_VALENCES.get(elem, "+1")
+                    match = re.match(r'^([A-Za-z]+)(.*)$', parts[2])
+                    if match:
+                        elem = match.group(1)
+                        exist_v = match.group(2).strip()
+                        if elem and elem not in valences:
+                            try:
+                                valences[elem] = BVELParser.normalize_valence(exist_v)
+                            except ValueError:
+                                valences[elem] = DEFAULT_VALENCES.get(elem, '+1')
 
         if not valences:
-            # 扫描通用化学符号
             for line in lines:
-                tokens = re.findall(r'\b([A-Z][a-z]?)\b', line)
-                for t in tokens:
-                    if t in DEFAULT_VALENCES and t not in valences:
-                        valences[t] = DEFAULT_VALENCES[t]
+                for token in re.findall(r'\b([A-Z][a-z]?)\b', line):
+                    if token in DEFAULT_VALENCES and token not in valences:
+                        valences[token] = DEFAULT_VALENCES[token]
+        return valences, cell_lengths, angles, cell_found
 
-        return lines, valences, cell_lengths, False
+    @staticmethod
+    def parse_structure_details(filepath):
+        """Parse structure file and report which parser and lattice info were used."""
+        with open(filepath, 'r', encoding='utf-8', errors='ignore') as f:
+            lines = [l.strip('\n') for l in f.readlines()]
+
+        try:
+            from pymatgen.core import Structure
+            struct = Structure.from_file(filepath)
+            lat = struct.lattice
+            cell_lengths = [float(lat.a), float(lat.b), float(lat.c)]
+            angles = [float(lat.alpha), float(lat.beta), float(lat.gamma)]
+            valences = {}
+            unique_species = list(dict.fromkeys([site.specie.symbol for site in struct]))
+            for sp in unique_species:
+                valences[sp] = DEFAULT_VALENCES.get(sp, "+1")
+            return {
+                'lines': lines, 'valences': valences, 'cell_lengths': cell_lengths,
+                'angles': angles, 'used_pymatgen': True, 'cell_found': True,
+            }
+        except Exception:
+            pass
+
+        valences, cell_lengths, angles, cell_found = BVELParser._parse_text_lines(lines)
+        return {
+            'lines': lines, 'valences': valences, 'cell_lengths': cell_lengths,
+            'angles': angles, 'used_pymatgen': False, 'cell_found': cell_found,
+        }
+
+    @staticmethod
+    def parse_structure(filepath):
+        """Compatibility wrapper returning (lines, valences, cell_lengths, used_pymatgen)."""
+        details = BVELParser.parse_structure_details(filepath)
+        return (details['lines'], details['valences'], details['cell_lengths'],
+                details['used_pymatgen'])
 
     @staticmethod
     def calculate_adaptive_mesh(cell_lengths, resolution=0.1):
-        """根据期望的分辨率（默认 0.1 Å）自适应计算三轴网格尺寸"""
+        """Adaptive mesh from a/b/c lengths.  Assumes an (approximately) orthogonal cell."""
         a, b, c = cell_lengths
         nx = max(20, int(np.round(a / resolution)))
         ny = max(20, int(np.round(b / resolution)))

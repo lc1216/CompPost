@@ -40,10 +40,10 @@ class AIMDMainWidget(QWidget):
 
     def closeEvent(self, event):
         """窗口/控件关闭时优雅终止仍在运行的后台计算线程，避免悬挂线程崩溃。"""
+        from comppost_core.worker import shutdown_worker
         w = getattr(self, 'worker', None)
-        if w is not None and w.isRunning():
-            w.requestInterruption()
-            w.wait(3000)
+        shutdown_worker(w)
+        if w is not None:
             w.deleteLater()
             self.worker = None
         super().closeEvent(event)

@@ -142,11 +142,25 @@ class BVELMainWidget(QWidget):
         )
         if not fname: return
         try:
-            lines, valences, cell_lens, is_pmg = BVELParser.parse_structure(fname)
+            details = BVELParser.parse_structure_details(fname)
+            if not details['cell_found']:
+                QMessageBox.warning(
+                    self, "Cell Not Found",
+                    "Could not determine the unit-cell parameters from this file.\n"
+                    "Install pymatgen for CIF/POSCAR support, or use a CFL file with a "
+                    "'Cell a b c ...' line. Loading aborted to avoid a wrong grid.")
+                return
+            lines, valences, cell_lens = details['lines'], details['valences'], details['cell_lengths']
             self.raw_lines = lines
             self.valences = valences
             self.cell_lengths = cell_lens
-            self.lbl_file.setText(f"File: {os.path.basename(fname)} (a={cell_lens[0]:.2f}, b={cell_lens[1]:.2f}, c={cell_lens[2]:.2f} Å)")
+            suffix = '' if details['used_pymatgen'] else ' [text fallback]'
+            self.lbl_file.setText(
+                f"File: {os.path.basename(fname)} (a={cell_lens[0]:.2f}, b={cell_lens[1]:.2f}, c={cell_lens[2]:.2f} Å){suffix}")
+            angles = details.get('angles') or [90.0, 90.0, 90.0]
+            self.lbl_file.setToolTip(
+                f"Lattice angles: α={angles[0]:.2f}°, β={angles[1]:.2f}°, γ={angles[2]:.2f}°. "
+                "Mesh sizes use a/b/c lengths (orthogonal approximation).")
             self.txt_orig.setPlainText("\n".join(lines[:1000]))
             self._rebuild_val_table()
             self._recalc_mesh()
@@ -173,7 +187,20 @@ class BVELMainWidget(QWidget):
         if col == 1:
             elem = self.table_val.item(row, 0).text()
             val_text = self.table_val.item(row, 1).text().strip()
-            self.valences[elem] = val_text
+            try:
+                normalized = BVELParser.normalize_valence(val_text)
+            except ValueError as exc:
+                QMessageBox.warning(self, "Invalid Oxidation State", str(exc))
+                old = str(self.valences.get(elem, DEFAULT_VALENCES.get(elem, "+1")))
+                self.table_val.blockSignals(True)
+                self.table_val.item(row, 1).setText(old)
+                self.table_val.blockSignals(False)
+                return
+            self.valences[elem] = normalized
+            if normalized != val_text:
+                self.table_val.blockSignals(True)
+                self.table_val.item(row, 1).setText(normalized)
+                self.table_val.blockSignals(False)
             self._update_target_ion_combo()
 
     def _auto_fill_defaults(self):

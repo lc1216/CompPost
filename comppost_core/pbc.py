@@ -22,6 +22,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from comppost_core.cancellation import check_cancel
+
 __all__ = [
     "minimum_image_fractional",
     "unwrap_trajectory",
@@ -111,7 +113,8 @@ def minimum_image_fractional(diff_frac, cell):
     return result.reshape(shape)
 
 
-def unwrap_trajectory(raw_cart_all, cell_data, idx_cell, *, warn_fraction=0.45):
+def unwrap_trajectory(raw_cart_all, cell_data, idx_cell, *, warn_fraction=0.45,
+                      cancel_check=None):
     """把周期性轨迹展开为连续的笛卡尔坐标（相邻帧最近像 + 累积）。
 
     Parameters
@@ -163,6 +166,7 @@ def unwrap_trajectory(raw_cart_all, cell_data, idx_cell, *, warn_fraction=0.45):
     prev_raw_frac = None
     unwrapped_frac = None
     for f in range(n_frames):
+        check_cancel(cancel_check)
         cell_key = int(idx_cell[f])
         cell = np.asarray(cell_data[cell_key], dtype=float)
         if cell_key not in inv_cells:

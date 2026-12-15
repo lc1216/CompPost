@@ -14,6 +14,7 @@ from matplotlib.ticker import ScalarFormatter
 
 from HopTracktools.utils import HopTrackParser
 from HopTracktools.worker import DynamicHopVoronoiWorker
+from comppost_core.pbc import format_ambiguity_warning
 
 class HopTrackMainWidget(QWidget):
     def __init__(self, parent_widget=None):
@@ -30,10 +31,10 @@ class HopTrackMainWidget(QWidget):
 
     def closeEvent(self, event):
         """控件/窗口关闭时优雅终止仍在运行的后台 Voronoi 线程，防止悬挂线程崩溃。"""
+        from comppost_core.worker import shutdown_worker
         w = getattr(self, 'worker', None)
-        if w is not None and w.isRunning():
-            w.requestInterruption()
-            w.wait(3000)
+        shutdown_worker(w)
+        if w is not None:
             w.deleteLater()
             self.worker = None
         super().closeEvent(event)
@@ -208,6 +209,9 @@ class HopTrackMainWidget(QWidget):
     def _on_analysis_finished(self, res):
         self.btn_run.setEnabled(True)
         self.plot_data = res
+        unwrap_warning = format_ambiguity_warning(res.get('unwrap_diagnostics'))
+        if unwrap_warning:
+            QMessageBox.warning(self, "PBC Warning", unwrap_warning)
 
         # 🌟 关键修复：确保所有记录在表格和时序中严格按跃迁发生时间排序
         hop_events = sorted(res['hop_events'], key=lambda x: x[0])

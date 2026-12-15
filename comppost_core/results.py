@@ -73,6 +73,18 @@ class _Payload:
         return cls(**kwargs)
 
 
+def validate_payload(payload, required_fields, label="result"):
+    """Generic required-key check for tab-specific result payloads."""
+    if not isinstance(payload, dict):
+        raise ResultContractError(
+            f"{label} 结果必须是 dict，实际为 {type(payload).__name__}")
+    missing = [name for name in required_fields if name not in payload]
+    if missing:
+        raise ResultContractError(
+            f"{label} 缺少必需字段: {missing}；实际字段: {sorted(payload)}")
+    return payload
+
+
 @dataclass(frozen=True)
 class ChgcarResult(_Payload):
     """ChgcarLoadWorker 的结果（single / diff 两种模式共用）。"""
@@ -82,6 +94,9 @@ class ChgcarResult(_Payload):
     total_grid: Any
     diff_grid: Any
     is_locpot: bool
+
+    # 可选：差分网格积分诊断（AB - A - B）
+    diff_diagnostics: Any = None
 
 
 @dataclass(frozen=True)
@@ -95,6 +110,10 @@ class HopTrackResult(_Payload):
     vor_index_timeline: Any
     targetElem: str
     N_tgt: int
+
+    # 可选：PBC 展开诊断与分析参数（见 HopTracktools.worker）
+    unwrap_diagnostics: Any = None
+    metadata: Any = None
 
 
 @dataclass(frozen=True)
@@ -121,8 +140,9 @@ class PolyStrainResult(_Payload):
     ligandElem: str
     targetIndices: Any
 
-    # 可选：PBC 展开诊断（见 comppost_core.pbc.unwrap_trajectory）
+    # 可选：PBC 展开诊断与分析参数
     unwrap_diagnostics: Any = None
+    metadata: Any = None
 
 
 @dataclass(frozen=True)

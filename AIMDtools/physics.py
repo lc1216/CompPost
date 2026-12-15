@@ -11,6 +11,8 @@
 """
 import numpy as np
 
+from comppost_core.cancellation import check_cancel
+
 ELEMENTARY_CHARGE = 1.602176634e-19   # C
 BOLTZMANN = 1.380649e-23              # J/K
 
@@ -152,7 +154,7 @@ def relative_displacement(coords, origin_index=0):
     return arr - arr[idx:idx + 1]
 
 
-def tamsd_tensor(coords):
+def tamsd_tensor(coords, cancel_check=None):
     """时间平均（多时间原点）位移相关张量，亦称 TAMSD 张量。
 
     与单原点 MSD 不同，这里对**所有可能的时间起点**求平均：
@@ -197,6 +199,7 @@ def tamsd_tensor(coords):
     nfft = 1 << int(np.ceil(np.log2(max(2, 2 * n_frames - 1))))
     P = np.zeros((3, 3, nfft), dtype=complex)
     for i in range(n_atoms):
+        check_cancel(cancel_check)
         F = np.fft.fft(arr[:, i, :], n=nfft, axis=0)            # (nfft, 3)
         for a in range(3):
             for b in range(a, 3):
@@ -221,9 +224,9 @@ def tamsd_tensor(coords):
     return T
 
 
-def tamsd_total(coords):
+def tamsd_total(coords, cancel_check=None):
     """总的时间平均 MSD(τ) = tr[TAMSD 张量]，形状 ``(N,)``。"""
-    T = tamsd_tensor(coords)
+    T = tamsd_tensor(coords, cancel_check=cancel_check)
     return T[:, 0, 0] + T[:, 1, 1] + T[:, 2, 2]
 
 

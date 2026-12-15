@@ -1,6 +1,11 @@
 import numpy as np
 
-from comppost_core.pbc import format_ambiguity_warning, unwrap_trajectory
+from comppost_core.pbc import (
+    format_ambiguity_warning,
+    minimum_image_fractional,
+    unwrap_trajectory,
+)
+from comppost_core.cancellation import ComputeCancelled
 from comppost_core.worker import ComputeWorker
 
 try:
@@ -57,6 +62,8 @@ class PolyStrainWorker(ComputeWorker):
             rawCartAll = np.zeros((numFrames, N_total, 3))
             
             for f in range(numFrames):
+                if self.isInterruptionRequested():
+                    return
                 hLine = self.p['xyz_headers'][self.p['idxXYZ'][f]] - 1
                 for i in range(N_total):
                     pts = self.p['raw_xyz'][hLine + 1 + i].strip().split()
@@ -65,7 +72,8 @@ class PolyStrainWorker(ComputeWorker):
 
             # 周期性边界还原展开（相邻帧最近像 + 累积，见 comppost_core.pbc）
             unwrappedCartAll, unwrap_diag = unwrap_trajectory(
-                rawCartAll, self.p['cell_data'], self.p['idxCELL']
+                rawCartAll, self.p['cell_data'], self.p['idxCELL'],
+                cancel_check=self.isInterruptionRequested,
             )
             unwrap_warning = format_ambiguity_warning(unwrap_diag)
             if unwrap_warning:
@@ -87,6 +95,8 @@ class PolyStrainWorker(ComputeWorker):
             site_v0 = np.zeros(len(targetIndices))
 
             for f in range(numFrames):
+                if self.isInterruptionRequested():
+                    return
                 L = self.p['cell_data'][self.p['idxCELL'][f]]
                 invL = np.linalg.inv(L)
 
@@ -98,8 +108,7 @@ class PolyStrainWorker(ComputeWorker):
                     bond_dists = []
                     for l_idx in ligandIndices:
                         l_frac = rawCartAll[f, l_idx, :] @ invL
-                        delta_f = l_frac - c_frac
-                        delta_f -= np.round(delta_f)
+                        delta_f = minimum_image_fractional(l_frac - c_frac, L)
                         cart_vec = delta_f @ L
                         dist = np.linalg.norm(cart_vec)
                         if dist <= poly_cutoff:
@@ -185,8 +194,17 @@ class PolyStrainWorker(ComputeWorker):
                 'ligandElem': ligand_filter,
                 'targetIndices': targetIndices,
                 'unwrap_diagnostics': unwrap_diag,
+                'metadata': {
+                    'startFrame': self.p.get('startFrame', 1),
+                    'endFrame': self.p.get('endFrame', numFrames),
+                    'n_frames': int(numFrames),
+                    'dt_fs': float(self.p.get('dt_fs', 0.0)),
+                    'polyCutoff': float(self.p.get('polyCutoff', 0.0)),
+                },
             }
             self.progress.emit("✅ Dynamic polyhedral analysis complete!")
             self.publish_result(result)
+        except ComputeCancelled:
+            return
         except Exception as e:
             self.error.emit(f"Calculation failed: {str(e)}")

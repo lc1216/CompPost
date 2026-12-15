@@ -35,10 +35,10 @@ class Tab2_Coord(QWidget):
 
     def closeEvent(self, event):
         """关闭时终止仍在运行的配位分析线程。"""
+        from comppost_core.worker import shutdown_worker
         w = getattr(self, '_worker', None)
-        if w is not None and w.isRunning():
-            w.requestInterruption()
-            w.wait(3000)
+        shutdown_worker(w)
+        if w is not None:
             w.deleteLater()
             self._worker = None
         super().closeEvent(event)
@@ -244,9 +244,11 @@ class Tab2_Coord(QWidget):
         self.btn_calc_coord.setEnabled(False)
         self.btn_calc_coord.setText("⏳ Running Coordination Analysis ...")
         self._worker = FunctionWorker(
-            lambda: compute_coordination(coords, elements, cell, atom_labels,
-                                               center_indices, ligand_filter,
-                                               r_min, r_max, ideal_target),
+            lambda: compute_coordination(
+                coords, elements, cell, atom_labels,
+                center_indices, ligand_filter, r_min, r_max, ideal_target,
+                cancel_check=lambda: self._worker is not None and self._worker.isInterruptionRequested()),
+            required_fields=('bond_lengths_data', 'bond_angles_data', 'last_bond_lengths', 'last_bond_angles', 'site_correlations', 'econ_total_list'), label='Coordination',
             parent=self,
         )
         self._worker.result.connect(self._on_coordination_computed)

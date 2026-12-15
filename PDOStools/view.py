@@ -16,12 +16,15 @@ from matplotlib.figure import Figure
 
 from PDOStools.core import (THEMES, ORBITAL_GROUPS, scan_and_parse_dat_folder, 
                             calc_band_moments, detect_band_gap, parse_cohpcar_lobster)
+from PDOStools.worker import COHPWorker, PDOSFolderWorker
 
 class PDOSMainWidget(QWidget):
     def __init__(self, parent_widget=None):
         super().__init__(parent_widget)
         self.plot_data = None
         self.cohp_data = None  # LOBSTER COHP 存储
+        self._worker = None
+        self._pdos_folder_name = ""
         self.bc_active = False  
         
         # 能带中心悬浮框交互参数
@@ -34,7 +37,26 @@ class PDOSMainWidget(QWidget):
         self.bc_text_obj = None
 
         self.init_ui()
-        
+
+    def closeEvent(self, event):
+        """Stop parsing threads before the widget/QThread children are destroyed."""
+        from comppost_core.worker import shutdown_worker
+        w = getattr(self, '_worker', None)
+        shutdown_worker(w)
+        if w is not None:
+            w.deleteLater()
+            self._worker = None
+        super().closeEvent(event)
+
+    def _on_worker_error(self, kind, msg):
+        self.btn_load_folder.setEnabled(True)
+        self.btn_load_cohp.setEnabled(True)
+        if kind == "PDOS":
+            self.lbl_folder.setText("PDOS load failed")
+        else:
+            self.lbl_cohp.setText("COHP load failed")
+        QMessageBox.critical(self, "Error", f"{kind} parsing failed!\n{msg}")
+
     def init_ui(self):
         main_layout = QHBoxLayout(self)
         main_layout.setContentsMargins(10, 10, 10, 10)
@@ -134,6 +156,8 @@ class PDOSMainWidget(QWidget):
         lay_f.addWidget(QLabel("Palette Style:"))
         self.drop_theme = QComboBox(); self.drop_theme.addItems(list(THEMES.keys()))
         self.drop_theme.setCurrentText("1. Nature (NPG)"); self.drop_theme.setEnabled(False)
+        self.drop_theme.setToolTip(
+            "PDOS plot color palette (independent of the global Qt theme).")
         self.drop_theme.currentIndexChanged.connect(self.refresh_current_view)
         lay_f.addWidget(self.drop_theme)
         lay_left.addWidget(gb_filter)
@@ -173,11 +197,22 @@ class PDOSMainWidget(QWidget):
         self.cb_ligand = QComboBox(); self.cb_ligand.addItem("- None -")
         lay_d.addWidget(self.cb_ligand, 3, 1)
 
+        lay_d.addWidget(QLabel("Metal DOS threshold at E_F:"), 4, 0)
+        self.spin_gap_thr = QDoubleSpinBox()
+        self.spin_gap_thr.setRange(1e-6, 1.0)
+        self.spin_gap_thr.setDecimals(6)
+        self.spin_gap_thr.setValue(1e-3)
+        self.spin_gap_thr.setSingleStep(1e-4)
+        self.spin_gap_thr.setToolTip(
+            "DOS(E_F) above this threshold is classified as metallic. "
+            "The absolute DOS scale depends on broadening and grid; adjust for your data.")
+        lay_d.addWidget(self.spin_gap_thr, 4, 1)
+
         self.btn_calc_all = QPushButton("⚡ Evaluate All Frontier Descriptors")
         self.btn_calc_all.setObjectName("btnPrimary")
         self.btn_calc_all.setEnabled(False)
         self.btn_calc_all.clicked.connect(self.compute_frontier_descriptors)
-        lay_d.addWidget(self.btn_calc_all, 4, 0, 1, 2)
+        lay_d.addWidget(self.btn_calc_all, 5, 0, 1, 2)
 
         self.lbl_desc_results = QLabel(
             "Band Gap Eg    : -\n"
@@ -188,7 +223,7 @@ class PDOSMainWidget(QWidget):
             "ICOHP Bonding  : -"
         )
         self.lbl_desc_results.setStyleSheet("font-family: 'Consolas', monospace; font-weight: bold; color: #4da6ff; font-size: 11px;")
-        lay_d.addWidget(self.lbl_desc_results, 5, 0, 1, 2)
+        lay_d.addWidget(self.lbl_desc_results, 6, 0, 1, 2)
         lay_left.addWidget(gb_desc)
         lay_left.addStretch()
 
@@ -300,10 +335,21 @@ class PDOSMainWidget(QWidget):
     def load_pdos_folder(self):
         folder_path = QFileDialog.getExistingDirectory(self, "Select Folder Containing PDOS .dat Files")
         if not folder_path: return
-        self.lbl_folder.setText(os.path.basename(folder_path))
-        
+        self._pdos_folder_name = os.path.basename(folder_path)
+        self.btn_load_folder.setEnabled(False)
+        self.btn_load_cohp.setEnabled(False)
+        self.lbl_folder.setText(f"Loading {self._pdos_folder_name} ...")
+        self._worker = PDOSFolderWorker(folder_path, parent=self)
+        self._worker.result.connect(self._on_pdos_loaded)
+        self._worker.error.connect(lambda e: self._on_worker_error("PDOS", e))
+        self._worker.start()
+
+    def _on_pdos_loaded(self, plot_data):
+        self.btn_load_folder.setEnabled(True)
+        self.btn_load_cohp.setEnabled(True)
         try:
-            self.plot_data = scan_and_parse_dat_folder(folder_path)
+            self.plot_data = plot_data
+            self.lbl_folder.setText(self._pdos_folder_name)
             e_common = self.plot_data['E_common']
             self.edit_min_e.setValue(float(np.floor(e_common.min())))
             self.edit_max_e.setValue(float(np.ceil(e_common.max())))
@@ -342,27 +388,38 @@ class PDOSMainWidget(QWidget):
             self.drop_active_chart.setCurrentIndex(0)
             self.refresh_current_view()
         except Exception as e:
-            QMessageBox.critical(self, "Error", f"Folder parsing failed!\n{str(e)}")
+            QMessageBox.critical(self, "Error", f"PDOS view preparation failed!\n{str(e)}")
 
     def load_cohp_file(self):
         fname, _ = QFileDialog.getOpenFileName(self, "Select COHPCAR.lobster", "", "LOBSTER Files (COHPCAR* COOPCAR* *.lobster);;All Files (*)")
         if not fname: return
+        self.btn_load_folder.setEnabled(False)
+        self.btn_load_cohp.setEnabled(False)
+        self.lbl_cohp.setText("Loading ...")
+        self._worker = COHPWorker(fname, parent=self)
+        self._worker.result.connect(lambda data: self._on_cohp_loaded(data, os.path.basename(fname)))
+        self._worker.error.connect(lambda e: self._on_worker_error("COHP", e))
+        self._worker.start()
+
+    def _on_cohp_loaded(self, cohp_data, fname):
+        self.btn_load_folder.setEnabled(True)
+        self.btn_load_cohp.setEnabled(True)
         try:
-            self.cohp_data = parse_cohpcar_lobster(fname)
-            self.lbl_cohp.setText(os.path.basename(fname))
+            self.cohp_data = cohp_data
+            self.lbl_cohp.setText(fname)
             self.drop_cohp_bond.clear()
             self.drop_cohp_bond.addItems(self.cohp_data['bonds'])
             self.drop_cohp_bond.setEnabled(True)
             self.drop_active_chart.setEnabled(True)
             self.drop_theme.setEnabled(True)
             self.btn_calc_all.setEnabled(True)
-            
+
             # 自动切换至 COHP 显示通道
             self.drop_active_chart.setCurrentIndex(1)
             self.refresh_current_view()
-            QMessageBox.information(self, "Success", f"Loaded {len(self.cohp_data['bonds'])} interactions from {os.path.basename(fname)}!")
+            QMessageBox.information(self, "Success", f"Loaded {len(self.cohp_data['bonds'])} interactions from {fname}!")
         except Exception as e:
-            QMessageBox.critical(self, "Error", f"Failed to parse COHP file:\n{str(e)}")
+            QMessageBox.critical(self, "Error", f"Failed to prepare COHP view:\n{str(e)}")
 
     def rebuild_main_l_dropdown(self, current_element):
         if self.plot_data is None: return
@@ -432,7 +489,8 @@ class PDOSMainWidget(QWidget):
             tot_dw = self.plot_data['GlobalTotal']['DW_interp']['tot']
             tot_dos = tot_up + tot_dw
             
-            gap, vbm, cbm, st = detect_band_gap(e_common, tot_dos)
+            gap, vbm, cbm, st = detect_band_gap(
+                e_common, tot_dos, threshold=float(self.spin_gap_thr.value()))
             gap_str = f"{gap:.3f} eV ({st})"
             vbm_str, cbm_str = f"{vbm:.2f} eV", f"{cbm:.2f} eV"
 

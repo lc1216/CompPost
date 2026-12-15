@@ -2,7 +2,7 @@ import os
 import numpy as np
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, 
                              QLabel, QFileDialog, QMessageBox, QGroupBox, 
-                             QComboBox, QDoubleSpinBox, QTableWidget, 
+                             QComboBox, QDoubleSpinBox, QSpinBox, QTableWidget, 
                              QTableWidgetItem, QHeaderView, QSplitter)
 from PyQt6.QtCore import Qt
 import matplotlib
@@ -31,10 +31,10 @@ class PolyStrainMainWidget(QWidget):
 
     def closeEvent(self, event):
         """窗口/控件关闭时优雅终止仍在运行的后台计算线程，避免悬挂线程崩溃。"""
+        from comppost_core.worker import shutdown_worker
         w = getattr(self, 'worker', None)
-        if w is not None and w.isRunning():
-            w.requestInterruption()
-            w.wait(3000)
+        shutdown_worker(w)
+        if w is not None:
             w.deleteLater()
             self.worker = None
         super().closeEvent(event)
@@ -84,11 +84,21 @@ class PolyStrainMainWidget(QWidget):
         self.spin_dt.setRange(0.01, 99999.0); self.spin_dt.setValue(1.0)
         lay_p.addWidget(self.spin_dt, 3, 1)
 
+        lay_p.addWidget(QLabel("Start Frame:"), 4, 0)
+        self.spin_start = QSpinBox()
+        self.spin_start.setRange(1, 999999); self.spin_start.setValue(1)
+        lay_p.addWidget(self.spin_start, 4, 1)
+
+        lay_p.addWidget(QLabel("End (0=Last):"), 5, 0)
+        self.spin_end = QSpinBox()
+        self.spin_end.setRange(0, 999999); self.spin_end.setValue(0)
+        lay_p.addWidget(self.spin_end, 5, 1)
+
         self.btn_run = QPushButton("⚡ Execute Polyhedral Tracking")
         self.btn_run.setObjectName("btnPrimary")
         self.btn_run.setFixedHeight(42)
         self.btn_run.clicked.connect(self.run_poly_tracking)
-        lay_p.addWidget(self.btn_run, 4, 0, 1, 2)
+        lay_p.addWidget(self.btn_run, 6, 0, 1, 2)
         layout_left.addWidget(gb_param)
 
         gb_metrics = QGroupBox("3. Dynamic Polyhedral Metrics")
@@ -198,9 +208,22 @@ class PolyStrainMainWidget(QWidget):
             QMessageBox.critical(self, "Error", "No matching frames found between XYZ and CELL.")
             return
 
+        n_frames = len(common_steps)
+        start_frame = max(1, int(self.spin_start.value()))
+        end_frame = int(self.spin_end.value())
+        if end_frame <= 0 or end_frame > n_frames:
+            end_frame = n_frames
+        if start_frame >= end_frame:
+            QMessageBox.warning(self, "Warning", "Start Frame must be before End Frame.")
+            return
+        window = slice(start_frame - 1, end_frame)
+        idxXYZ = idxXYZ[window]
+        idxCELL = idxCELL[window]
+
         params = {
             'raw_xyz': self.raw_xyz, 'xyz_headers': self.xyz_headers, 'idxXYZ': idxXYZ,
             'cell_data': self.cell_data, 'idxCELL': idxCELL,
+            'startFrame': start_frame, 'endFrame': end_frame,
             'targetElem': self.cb_center.currentText(),
             'ligandElem': self.cb_ligand.currentText(),
             'polyCutoff': self.spin_cutoff.value(),

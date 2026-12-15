@@ -4,7 +4,7 @@ from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
                              QPushButton, QLabel, QFileDialog, QMessageBox, 
                              QGroupBox, QComboBox, QCheckBox, QDoubleSpinBox, 
                              QSpinBox, QTabWidget, QSlider, QScrollArea)
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QTimer
 import matplotlib
 matplotlib.use('qtagg')
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
@@ -31,14 +31,18 @@ class ChgcarMainWidget(QWidget):
         
         self.diff_paths = {'ab': '', 'a': '', 'b': ''}
         self.worker = None
+        self._slice_timer = QTimer(self)
+        self._slice_timer.setSingleShot(True)
+        self._slice_timer.setInterval(40)
+        self._slice_timer.timeout.connect(self.render_2d_slice)
         self.init_ui()
 
     def closeEvent(self, event):
         """控件关闭时优雅终止仍在运行的后台文件解析/差分计算线程。"""
+        from comppost_core.worker import shutdown_worker
         w = getattr(self, 'worker', None)
-        if w is not None and w.isRunning():
-            w.requestInterruption()
-            w.wait(3000)
+        shutdown_worker(w)
+        if w is not None:
             w.deleteLater()
             self.worker = None
         super().closeEvent(event)
@@ -314,13 +318,13 @@ class ChgcarMainWidget(QWidget):
         self.spin_slice_pos.blockSignals(True)
         self.spin_slice_pos.setValue(frac)
         self.spin_slice_pos.blockSignals(False)
-        self.render_2d_slice()
+        self._slice_timer.start()
 
     def _on_spin_slice_changed(self, val):
         self.slider_slice.blockSignals(True)
         self.slider_slice.setValue(int(val * 1000))
         self.slider_slice.blockSignals(False)
-        self.render_2d_slice()
+        self._slice_timer.start()
 
     # ================= 异步载入与 Bader 读取 =================
     def load_single_file(self):
@@ -401,7 +405,20 @@ class ChgcarMainWidget(QWidget):
             self.cb_channel.setEnabled(True)
 
         self.calculate_profile()
-        QMessageBox.information(self, "Success", f"Data parsed successfully!\nGrid resolution: {nx}x{ny}x{nz}")
+        diag = res.get('diff_diagnostics')
+        msg = f"Data parsed successfully!\nGrid resolution: {nx}x{ny}x{nz}"
+        if diag:
+            msg += (
+                f"\nIntegral Δρ / Integral AB: {diag['diff_over_ab']:.3e}\n"
+                "For a neutral combined system this ratio should be close to 0; "
+                "charged systems may differ.")
+            if not diag.get('is_neutral', True):
+                QMessageBox.warning(
+                    self, "Charge Difference Warning",
+                    f"Integral Δρ / Integral AB = {diag['diff_over_ab']:.3e}.\n"
+                    "If AB, A and B are not charge-balanced, this can be physical; "
+                    "otherwise check lattice, atom order and grid consistency.")
+        QMessageBox.information(self, "Success", msg)
 
     def _get_axis_index(self):
         idx_map = {0: 2, 1: 0, 2: 1}  # c=2, a=0, b=1

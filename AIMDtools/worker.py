@@ -1,6 +1,7 @@
 import numpy as np
 from scipy.spatial.distance import cdist
 
+from comppost_core.cancellation import ComputeCancelled
 from comppost_core.pbc import format_ambiguity_warning, unwrap_trajectory
 from comppost_core.worker import ComputeWorker
 from AIMDtools.physics import (
@@ -59,6 +60,8 @@ class AIMDCalcWorker(ComputeWorker):
             rawCartAll = np.zeros((numFrames, N_total, 3))
             
             for f in range(numFrames):
+                if self.isInterruptionRequested():
+                    return
                 hLine = self.p['xyz_headers'][self.p['idxXYZ'][f]] - 1
                 for i in range(N_total):
                     pts = self.p['raw_xyz'][hLine + 1 + i].strip().split()
@@ -67,8 +70,8 @@ class AIMDCalcWorker(ComputeWorker):
 
             # 周期性边界还原展开（相邻帧最近像 + 累积；倾斜晶胞按笛卡尔最短像）
             unwrappedCartAll, unwrap_diag = unwrap_trajectory(
-                rawCartAll, self.p['cell_data'], self.p['idxCELL']
-            )
+                rawCartAll, self.p['cell_data'], self.p['idxCELL'],
+                cancel_check=self.isInterruptionRequested)
             unwrap_warning = format_ambiguity_warning(unwrap_diag)
             if unwrap_warning:
                 self.progress.emit("⚠️ " + unwrap_warning)
@@ -258,6 +261,8 @@ class AIMDCalcWorker(ComputeWorker):
                 cn_timeline = np.zeros((n_trunc, N_tgt), dtype=int)
 
                 for f in range(n_trunc):
+                    if self.isInterruptionRequested():
+                        return
                     dists = cdist(unwrappedCart_trunc[f], target_framework_pos[f])
                     cn_timeline[f] = np.sum(dists <= r_cut, axis=1)
 
@@ -274,6 +279,8 @@ class AIMDCalcWorker(ComputeWorker):
 
                 trans_matrix = np.zeros((n_states, n_states), dtype=int)
                 for m in range(N_tgt):
+                    if self.isInterruptionRequested():
+                        return
                     s_curr = state_timeline[:-1, m]
                     s_next = state_timeline[1:, m]
                     for sc, sn in zip(s_curr, s_next):
@@ -285,9 +292,13 @@ class AIMDCalcWorker(ComputeWorker):
                 dt_step_ps = self.p['dt_fs'] / 1000.0
                 dwell_times = {i: [] for i in range(n_states)}
                 for m in range(N_tgt):
+                    if self.isInterruptionRequested():
+                        return
                     curr_state = state_timeline[0, m]
                     curr_len = 1
                     for f in range(1, n_trunc):
+                        if self.isInterruptionRequested():
+                            return
                         if state_timeline[f, m] == curr_state:
                             curr_len += 1
                         else:
@@ -369,7 +380,7 @@ class AIMDCalcWorker(ComputeWorker):
                 win = unwrappedCart[idx_range]                  # (W, N_tgt, 3)
                 W = win.shape[0]
                 if W > 2:
-                    T_tamsd = tamsd_tensor(win)                 # (W, 3, 3)
+                    T_tamsd = tamsd_tensor(win, cancel_check=self.isInterruptionRequested)  # (W, 3, 3)
                     dt_ps_local = self.p['dt_fs'] / 1000.0
                     tamsd_time = np.arange(W) * dt_ps_local
                     tamsd_tot = T_tamsd[:, 0, 0] + T_tamsd[:, 1, 1] + T_tamsd[:, 2, 2]
@@ -381,7 +392,8 @@ class AIMDCalcWorker(ComputeWorker):
                     tamsd_c = proj[:, 2, 2]
 
                     # 集体：可动离子位移之和的 TAMSD（除以 N_tgt，与单原点定义一致）
-                    T_col = tamsd_tensor(win.sum(axis=1)[:, None, :])
+                    T_col = tamsd_tensor(
+                        win.sum(axis=1)[:, None, :], cancel_check=self.isInterruptionRequested)
                     tamsd_col = ((T_col[:, 0, 0] + T_col[:, 1, 1] + T_col[:, 2, 2])
                                  / max(1, N_tgt))
 
@@ -391,14 +403,16 @@ class AIMDCalcWorker(ComputeWorker):
                                      / max(1, N_tgt))
 
                     # 全轨迹 TAMSD（供 Full RMSD / Full MSD 的多时间原点展示使用）
-                    T_all = tamsd_tensor(unwrappedCart)
+                    T_all = tamsd_tensor(unwrappedCart, cancel_check=self.isInterruptionRequested)
                     tamsd_full_time = np.arange(numFrames) * dt_ps_local
                     tamsd_full_tot = T_all[:, 0, 0] + T_all[:, 1, 1] + T_all[:, 2, 2]
                     proj_all = np.einsum('ai,tij,bj->tab', U_axes, T_all, U_axes)
                     tamsd_full_a = proj_all[:, 0, 0]
                     tamsd_full_b = proj_all[:, 1, 1]
                     tamsd_full_c = proj_all[:, 2, 2]
-                    T_col_all = tamsd_tensor(unwrappedCart.sum(axis=1)[:, None, :])
+                    T_col_all = tamsd_tensor(
+                        unwrappedCart.sum(axis=1)[:, None, :],
+                        cancel_check=self.isInterruptionRequested)
                     tamsd_full_col = ((T_col_all[:, 0, 0] + T_col_all[:, 1, 1] + T_col_all[:, 2, 2])
                                       / max(1, N_tgt))
 
@@ -510,7 +524,7 @@ class AIMDCalcWorker(ComputeWorker):
                         for b_start, b_stop in blocks:
                             seg = win_frames[b_start:b_stop]
                             if msd_mode == 'tamsd':
-                                Tb = tamsd_tensor(seg)
+                                Tb = tamsd_tensor(seg, cancel_check=self.isInterruptionRequested)
                                 curve = sum(Tb[:, k, k] for k in diff_comps)
                             else:
                                 db = seg - seg[0:1]
@@ -582,6 +596,8 @@ class AIMDCalcWorker(ComputeWorker):
                 vacf_len = min(numFrames // 2, 2048)
                 vacf = np.zeros(vacf_len)
                 for tau in range(vacf_len):
+                    if self.isInterruptionRequested():
+                        return
                     v0 = velocities[:numFrames - tau]
                     vt = velocities[tau:]
                     vacf[tau] = np.mean(np.sum(v0 * vt, axis=2))
@@ -670,5 +686,7 @@ class AIMDCalcWorker(ComputeWorker):
 
             self.progress.emit("✅ 动力学与拓扑配位分析完毕！")
             self.publish_result(result)
+        except ComputeCancelled:
+            return
         except Exception as e:
             self.error.emit(f"分析失败: {str(e)}")

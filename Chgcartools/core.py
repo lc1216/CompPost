@@ -141,6 +141,82 @@ class ChgcarParser:
         return grid_ab - grid_a - grid_b
 
     @staticmethod
+    def validate_difference_structures(struct_ab, struct_a, struct_b,
+                                      atol=1e-4, rtol=1e-5):
+        """Validate that AB, A and B share lattice and atom ordering.
+
+        Grid subtraction is only meaningful when the three calculations use
+        identical cells and identical atom ordering.  Three CHGCARs can have
+        the same grid shape yet different lattices (or different atom orders);
+        subtracting them would then produce a meaningless density difference.
+        """
+        names = ("AB", "A", "B")
+        structs = (struct_ab, struct_a, struct_b)
+        lattice_matrices = []
+        symbol_lists = []
+        for name, struct in zip(names, structs):
+            lattice = getattr(struct, "lattice", None)
+            matrix = getattr(lattice, "matrix", None)
+            if matrix is None:
+                raise ValueError(f"{name} structure has no lattice matrix; cannot validate difference grid.")
+            matrix = np.asarray(matrix, dtype=float)
+            if matrix.shape != (3, 3):
+                raise ValueError(f"{name} lattice matrix has invalid shape {matrix.shape}.")
+            lattice_matrices.append(matrix)
+
+            symbols = []
+            for site in struct:
+                specie = getattr(site, "specie", None)
+                if specie is None:
+                    specie = getattr(site, "species", None)
+                if isinstance(specie, (list, tuple)):
+                    symbols.append(str(specie[0]))
+                else:
+                    symbols.append(getattr(specie, "symbol", str(specie)))
+            symbol_lists.append(symbols)
+
+        for idx in (1, 2):
+            if not np.allclose(lattice_matrices[0], lattice_matrices[idx],
+                               rtol=rtol, atol=atol):
+                raise ValueError(
+                    f"{names[0]} and {names[idx]} structures have different lattice matrices. "
+                    "Charge-density subtraction requires the same cell for AB, A and B.")
+        if len(symbol_lists[0]) != len(symbol_lists[1]) or len(symbol_lists[0]) != len(symbol_lists[2]):
+            raise ValueError(
+                "AB, A and B structures have different atom counts; "
+                "their grids cannot be subtracted element-wise.")
+        for idx in (1, 2):
+            if symbol_lists[0] != symbol_lists[idx]:
+                raise ValueError(
+                    f"{names[0]} and {names[idx]} structures have different atom ordering. "
+                    "Use identical atom order for the three structures before subtracting grids.")
+        return True
+
+    @staticmethod
+    def charge_difference_diagnostics(grid_ab, grid_a, grid_b, diff_grid=None):
+        """Return integral diagnostics for a charge-density difference."""
+        grid_ab = np.asarray(grid_ab, dtype=float)
+        grid_a = np.asarray(grid_a, dtype=float)
+        grid_b = np.asarray(grid_b, dtype=float)
+        if diff_grid is None:
+            diff_grid = grid_ab - grid_a - grid_b
+        diff_grid = np.asarray(diff_grid, dtype=float)
+        sum_ab = float(np.sum(grid_ab))
+        sum_a = float(np.sum(grid_a))
+        sum_b = float(np.sum(grid_b))
+        sum_diff = float(np.sum(diff_grid))
+        denom = abs(sum_ab) if abs(sum_ab) > 1e-15 else 1.0
+        rel = sum_diff / denom
+        return {
+            'sum_ab': sum_ab,
+            'sum_a': sum_a,
+            'sum_b': sum_b,
+            'sum_diff': sum_diff,
+            'diff_over_ab': rel,
+            'is_neutral': bool(abs(rel) < 1e-3),
+        }
+
+    @staticmethod
     def slice_arbitrary_plane(density_3d, lattice_matrix, hkl=(1, 1, 1), frac_pos=0.5, n_pts=250):
         """严谨计算切平面与单胞 12 条棱的物理截交多边形，并在单胞内进行三维三线性插值"""
         from matplotlib.path import Path

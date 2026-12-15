@@ -72,3 +72,18 @@ def test_unwrap_empty_input():
     unwrapped, diag = unwrap_trajectory(np.zeros((0, 2, 3)), [np.eye(3)], [])
     assert unwrapped.shape == (0, 2, 3)
     assert diag["n_ambiguous"] == 0
+
+
+def test_trajtools_coordination_uses_triclinic_shortest_image():
+    """Trajtools 的近邻搜索也应使用三斜晶胞最短像，而不是逐分量取整。"""
+    from Trajtools.analysis import compute_coordination
+
+    frac = np.array([0.4, 0.4, 0.0])
+    coords = np.array([[0.0, 0.0, 0.0], frac @ HEX_CELL])
+    payload = compute_coordination(
+        coords, np.array(["Ti", "O"]), HEX_CELL, ["Ti1", "O1"],
+        [0], "O", 0.1, 2.5, 90.0)
+    bonds = payload["bond_lengths_data"]
+    assert len(bonds) == 1
+    expected = np.linalg.norm(np.array([0.4, -0.6, 0.0]) @ HEX_CELL)
+    assert np.isclose(bonds[0][2], expected, atol=1e-9)

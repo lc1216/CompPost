@@ -18,10 +18,10 @@ class Tab3_Extract(QWidget):
 
     def closeEvent(self, event):
         """关闭时终止仍在运行的批量切片线程。"""
+        from comppost_core.worker import shutdown_worker
         w = getattr(self, '_worker', None)
-        if w is not None and w.isRunning():
-            w.requestInterruption()
-            w.wait(3000)
+        shutdown_worker(w)
+        if w is not None:
             w.deleteLater()
             self._worker = None
         super().closeEvent(event)
@@ -122,9 +122,12 @@ class Tab3_Extract(QWidget):
         self.btn_execute_ext.setEnabled(False)
         self.btn_execute_ext.setText("⏳ Extracting Clusters ...")
         self._worker = FunctionWorker(
-            lambda: extract_polyhedra(coords, elements, cell, atom_labels,
-                                            c_elem, l_elem_filter, cutoff, vac,
-                                            center_to_origin, filter_str, out_dir),
+            lambda: extract_polyhedra(
+                coords, elements, cell, atom_labels,
+                c_elem, l_elem_filter, cutoff, vac,
+                center_to_origin, filter_str, out_dir,
+                cancel_check=lambda: self._worker is not None and self._worker.isInterruptionRequested()),
+            required_fields=('log_lines', 'total_exported'), label='Extract',
             parent=self,
         )
         self._worker.result.connect(self._on_extract_computed)

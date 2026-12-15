@@ -31,10 +31,10 @@ class Tab_OrderEvolution(QWidget):
 
     def closeEvent(self, event):
         """关闭时终止仍在运行的演化计算线程。"""
+        from comppost_core.worker import shutdown_worker
         w = getattr(self, '_worker', None)
-        if w is not None and w.isRunning():
-            w.requestInterruption()
-            w.wait(3000)
+        shutdown_worker(w)
+        if w is not None:
             w.deleteLater()
             self._worker = None
         super().closeEvent(event)
@@ -125,7 +125,11 @@ class Tab_OrderEvolution(QWidget):
         self.btn_calc.setEnabled(False)
         self.btn_calc.setText("⏳ Computing evolution ...")
         self._worker = FunctionWorker(
-            lambda: compute_order_evolution(traj, center, ligand, r_max), parent=self)
+            lambda: compute_order_evolution(
+                traj, center, ligand, r_max,
+                cancel_check=lambda: self._worker is not None and self._worker.isInterruptionRequested()),
+            required_fields=('q4_mean', 'q4_std', 'q6_mean', 'q6_std', 'cn_mean', 'steps', 'center', 'ligand', 'n_sites'), label='OrderEvolution',
+            parent=self)
         self._worker.result.connect(self._on_evolution_done)
         self._worker.error.connect(self._on_evolution_error)
         self._worker.start()

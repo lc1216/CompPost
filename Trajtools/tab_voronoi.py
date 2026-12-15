@@ -32,10 +32,10 @@ class Tab5_Voronoi(QWidget):
 
     def closeEvent(self, event):
         """关闭时终止仍在运行的 Voronoi 计算线程。"""
+        from comppost_core.worker import shutdown_worker
         w = getattr(self, '_worker', None)
-        if w is not None and w.isRunning():
-            w.requestInterruption()
-            w.wait(3000)
+        shutdown_worker(w)
+        if w is not None:
             w.deleteLater()
             self._worker = None
         super().closeEvent(event)
@@ -159,8 +159,11 @@ class Tab5_Voronoi(QWidget):
         self.btn_calc.setEnabled(False)
         self.btn_calc.setText("⏳ Solving Voronoi ...")
         self._worker = FunctionWorker(
-            lambda: compute_voronoi(coords, elements, cell, atom_labels,
-                                          center_indices, l_filter, a_min),
+            lambda: compute_voronoi(
+                coords, elements, cell, atom_labels,
+                center_indices, l_filter, a_min,
+                cancel_check=lambda: self._worker is not None and self._worker.isInterruptionRequested()),
+            required_fields=('voronoi_results', 'connectivity_pairs', 'index_histogram', 'vols_list'), label='Voronoi',
             parent=self,
         )
         self._worker.result.connect(self._on_voronoi_computed)

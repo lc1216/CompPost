@@ -22,10 +22,10 @@ class Tab1_RDF(QWidget):
 
     def closeEvent(self, event):
         """关闭时终止仍在运行的 RDF 计算线程。"""
+        from comppost_core.worker import shutdown_worker
         w = getattr(self, '_worker', None)
-        if w is not None and w.isRunning():
-            w.requestInterruption()
-            w.wait(3000)
+        shutdown_worker(w)
+        if w is not None:
             w.deleteLater()
             self._worker = None
         super().closeEvent(event)
@@ -157,8 +157,11 @@ class Tab1_RDF(QWidget):
         self.btn_calc1.setEnabled(False)
         self.btn_calc1.setText("⏳ Computing RDF ...")
         self._worker = FunctionWorker(
-            lambda: compute_rdf(coords, elements, cell, center_indices,
-                                      target_mask, r_min, r_max, dr, sigma),
+            lambda: compute_rdf(
+                coords, elements, cell, center_indices,
+                target_mask, r_min, r_max, dr, sigma,
+                cancel_check=lambda: self._worker is not None and self._worker.isInterruptionRequested()),
+            required_fields=('r_grid', 'gr', 'nr'), label='RDF',
             parent=self,
         )
         self._worker.result.connect(self._on_rdf_computed)

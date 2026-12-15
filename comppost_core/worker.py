@@ -1,7 +1,8 @@
 """统一的后台计算线程基类。"""
 from PyQt6.QtCore import QThread, pyqtSignal
 
-from comppost_core.results import validate_result
+from comppost_core.cancellation import ComputeCancelled
+from comppost_core.results import validate_payload, validate_result
 
 
 class ComputeWorker(QThread):
@@ -60,3 +61,50 @@ class ComputeWorker(QThread):
     def emit_error(self, exc, prefix: str = ""):
         """把异常格式化为错误信号。"""
         self.error.emit(f"{prefix}{exc}")
+
+    def raise_if_cancelled(self):
+        """Raise :class:`ComputeCancelled` if interruption was requested."""
+        if self.isInterruptionRequested():
+            raise ComputeCancelled()
+
+
+class FunctionWorker(ComputeWorker):
+    """Run ``fn()`` in a worker thread and deliver its return value via ``result``.
+
+    ``fn`` may raise :class:`comppost_core.cancellation.ComputeCancelled`
+    (directly or through :func:`comppost_core.cancellation.check_cancel`) when
+    it observes a cancellation token; that stops the worker silently instead
+    of emitting an error.
+    """
+
+    def __init__(self, fn, parent=None, required_fields=None, label="result"):
+        super().__init__(parent)
+        self._fn = fn
+        self._required_fields = tuple(required_fields) if required_fields else None
+        self._label = label
+
+    def run(self):
+        try:
+            payload = self._fn()
+            if self._required_fields:
+                payload = validate_payload(payload, self._required_fields, self._label)
+        except ComputeCancelled:
+            return
+        except Exception as exc:          # 线程内异常必须转为信号，不能抛出线程边界
+            self.error.emit(f"{type(exc).__name__}: {exc}")
+        else:
+            self.result.emit(payload)
+
+
+def shutdown_worker(worker):
+    """Request interruption and wait for a running worker before Qt teardown.
+
+    View/tab ``closeEvent`` methods must not call ``deleteLater()`` on a
+    still-running QThread.  Calling this helper after ``requestInterruption()``
+    lets workers with cooperative cancellation return promptly and guarantees
+    the thread is finished before the widget (and its child QThread) is
+    destroyed.
+    """
+    if worker is not None and worker.isRunning():
+        worker.requestInterruption()
+        worker.wait()

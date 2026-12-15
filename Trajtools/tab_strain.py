@@ -29,10 +29,10 @@ class Tab4_Strain(QWidget):
 
     def closeEvent(self, event):
         """关闭时终止仍在运行的凸包计算线程。"""
+        from comppost_core.worker import shutdown_worker
         w = getattr(self, '_worker', None)
-        if w is not None and w.isRunning():
-            w.requestInterruption()
-            w.wait(3000)
+        shutdown_worker(w)
+        if w is not None:
             w.deleteLater()
             self._worker = None
         super().closeEvent(event)
@@ -171,8 +171,11 @@ class Tab4_Strain(QWidget):
         self.btn_calc.setEnabled(False)
         self.btn_calc.setText("⏳ Solving Polyhedral Shape ...")
         self._worker = FunctionWorker(
-            lambda: compute_strain(coords, elements, cell, atom_labels,
-                                         center_indices, l_filter, r_min, r_max),
+            lambda: compute_strain(
+                coords, elements, cell, atom_labels,
+                center_indices, l_filter, r_min, r_max,
+                cancel_check=lambda: self._worker is not None and self._worker.isInterruptionRequested()),
+            required_fields=('poly_data',), label='Strain',
             parent=self,
         )
         self._worker.result.connect(self._on_strain_computed)
