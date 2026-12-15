@@ -535,9 +535,16 @@ class AIMDCalcWorker(ComputeWorker):
                             f"block count reduced to {block_count_used} "
                             "(each block must contain the selected fit window).")
                 else:
+                    n_req = max(1, block_count_requested)
+                    per_block_pct = 100.0 / n_req
+                    max_hi_pct = (100.0 * ((n_window_frames // n_req) - 1)
+                                  / max(1, n_window_frames - 1))
                     block_note = (
-                        "Fit window too long: fewer than 2 blocks can contain the "
-                        "selected fit window. Reduce Fit Upper (%) and rerun.")
+                        f"Block RSD unavailable: Fit Upper = {fit_hi_pct:.0f}% of the "
+                        f"analysis window, but with {block_count_requested} blocks each "
+                        f"block spans only ~{per_block_pct:.0f}% of the window. "
+                        f"Set Fit Upper below ~{max(0.0, max_hi_pct):.0f}% "
+                        "(or reduce Blocks) and rerun.")
 
             fit_diag = {
                 'msd_mode': msd_mode,

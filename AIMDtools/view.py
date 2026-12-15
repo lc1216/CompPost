@@ -165,7 +165,9 @@ class AIMDMainWidget(QWidget):
             "再把短时弹道/受限段排除掉。")
         self.spin_fit_hi.setToolTip(
             "线性拟合区间的上界（分析窗口时长的百分比）。\n"
-            "分块误差要求每个区块长度容纳此拟合窗口；拟合上限过大时分块误差会显示 N/A。")
+            "分块误差要求每个区块长度容纳此拟合窗口；若要分 N 块，\n"
+            "Fit Upper 需低于约 100/N %（例如 Blocks=4 时应 <25%，建议 20%）；\n"
+            "否则区块数会自动减少或显示 N/A。")
         fit_row.addWidget(self.spin_fit_lo)
         fit_row.addWidget(QLabel("–"))
         fit_row.addWidget(self.spin_fit_hi)
@@ -188,8 +190,9 @@ class AIMDMainWidget(QWidget):
         self.spin_blocks.setRange(0, 50); self.spin_blocks.setValue(4)
         self.spin_blocks.setToolTip(
             "把分析窗口分成多少个不重叠区块来估计 D 的采样误差（RSD）。\n"
-            "每个区块长度必须容纳拟合窗口；不满足时区块数会自动减少，\n"
-            "不足 2 块则分块误差记为 N/A。区块间仍可能相关，应与重复独立轨迹互相印证。")
+            "每个区块长度必须容纳拟合窗口；若 Blocks=N，Fit Upper 需低于约 100/N %\n"
+            "（例如 N=4 → Fit Upper < 25%，建议 20%），否则区块数会自动减少，\n"
+            "不足 2 块则分块误差记为 N/A。区块间仍可能相关，应与独立重复轨迹互相印证。")
         lay_p.addWidget(self.spin_blocks, 12, 1)
         lay_left.addWidget(gb_params)
 
