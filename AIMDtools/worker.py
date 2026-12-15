@@ -4,8 +4,13 @@ from scipy.spatial.distance import cdist
 from comppost_core.pbc import format_ambiguity_warning, unwrap_trajectory
 from comppost_core.worker import ComputeWorker
 from AIMDtools.physics import (
+    DIFFUSION_SPACES,
+    fit_window_indices,
+    linear_fit_r2_scan,
+    linear_fit_with_r2,
     relative_displacement,
     resolve_origin_index,
+    split_blocks,
     tamsd_tensor,
     trim_full_series,
 )
@@ -102,6 +107,15 @@ class AIMDCalcWorker(ComputeWorker):
             self.progress.emit(
                 f"📍 位移参考原点: {'Start Frame' if origin_idx else 'Frame 0'} (#{origin_idx + 1})")
 
+            # 拟合窗口 / 扩散空间 / 分块参数
+            fit_lo_pct = float(self.p.get('fitLoPct', 0.0))
+            fit_hi_pct = float(self.p.get('fitHiPct', 100.0))
+            diffusion_space = str(self.p.get('diffusionSpace', '3D (xyz)'))
+            if diffusion_space not in DIFFUSION_SPACES:
+                diffusion_space = '3D (xyz)'
+            d_space, diff_comps = DIFFUSION_SPACES[diffusion_space]
+            block_count_requested = max(0, int(self.p.get('blockCount', 4)))
+
             # 单粒子位移张量
             disp = relative_displacement(unwrappedCart, origin_idx)
             disp_a = np.sum(disp * ua, axis=2)
@@ -116,6 +130,20 @@ class AIMDCalcWorker(ComputeWorker):
             # 集体电荷质心位移与集体 MSD
             disp_collective = np.sum(disp, axis=1)
             msd_collective_full = np.sum(disp_collective**2, axis=1) / N_tgt
+
+            # 笛卡尔分量 MSD（按扩散空间选取；D = slope / (2d)，见 physics.DIFFUSION_SPACES）
+            msd_cart_full = np.stack([
+                np.mean(disp[:, :, 0] ** 2, axis=1),
+                np.mean(disp[:, :, 1] ** 2, axis=1),
+                np.mean(disp[:, :, 2] ** 2, axis=1),
+            ], axis=1)
+            msd_sel_full = np.sum(msd_cart_full[:, list(diff_comps)], axis=1)
+            msd_col_cart_full = np.stack([
+                disp_collective[:, 0] ** 2 / N_tgt,
+                disp_collective[:, 1] ** 2 / N_tgt,
+                disp_collective[:, 2] ** 2 / N_tgt,
+            ], axis=1)
+            msd_col_sel_full = np.sum(msd_col_cart_full[:, list(diff_comps)], axis=1)
 
             rmsd_full = np.sqrt(np.maximum(0.0, msd_full))
             rmsd_a_full = np.sqrt(np.maximum(0.0, msd_a_full))
@@ -148,6 +176,11 @@ class AIMDCalcWorker(ComputeWorker):
             msd_b_trunc = msd_b_full[idx_range]
             msd_c_trunc = msd_c_full[idx_range]
             msd_collective_trunc = msd_collective_full[idx_range]
+            msd_sel_trunc = msd_sel_full[idx_range]
+            msd_col_sel_trunc = msd_col_sel_full[idx_range]
+            fit_lo_idx, fit_hi_idx = fit_window_indices(
+                len(time_ps_trunc), fit_lo_pct, fit_hi_pct)
+            fit_slice = slice(fit_lo_idx, fit_hi_idx + 1)
             
             rmsd_trunc = rmsd_full[idx_range]
             rmsd_a_trunc = rmsd_a_full[idx_range]
@@ -177,10 +210,12 @@ class AIMDCalcWorker(ComputeWorker):
                     cov_tensor_time[:, b, a] = val
 
             D_tensor = np.zeros((3, 3))
-            if len(time_ps_trunc) > 2:
+            if len(time_ps_trunc[fit_slice]) > 2:
+                t_fit = time_ps_trunc[fit_slice]
                 for a in range(3):
                     for b in range(3):
-                        p_cov = np.polyfit(time_ps_trunc, cov_tensor_time[idx_range, a, b], 1)
+                        p_cov = np.polyfit(
+                            t_fit, cov_tensor_time[idx_range, a, b][fit_slice], 1)
                         D_tensor[a, b] = max(0.0, 0.5 * p_cov[0]) * 1e-4
 
             eig_vals, eig_vecs = np.linalg.eigh(D_tensor)
@@ -283,31 +318,33 @@ class AIMDCalcWorker(ComputeWorker):
             Haven_Ratio = 1.0
             Alpha, Visc_cP = 0.0, 0.0
             
-            if len(time_ps_trunc) > 2:
-                P_tot = np.polyfit(time_ps_trunc, msd_trunc, 1)
+            t_fit = time_ps_trunc[fit_slice]
+            if len(t_fit) > 2:
+                P_tot = np.polyfit(t_fit, msd_sel_trunc[fit_slice], 1)
                 fit_msd_tot = np.polyval(P_tot, time_ps_trunc)
-                D_tot = max(0.0, P_tot[0] / 6.0) * 1e-4
+                D_tot = max(0.0, P_tot[0] / (2.0 * d_space)) * 1e-4
 
-                P_a = np.polyfit(time_ps_trunc, msd_a_trunc, 1)
+                P_a = np.polyfit(t_fit, msd_a_trunc[fit_slice], 1)
                 fit_msd_a = np.polyval(P_a, time_ps_trunc)
                 D_a = max(0.0, P_a[0] / 2.0) * 1e-4
 
-                P_b = np.polyfit(time_ps_trunc, msd_b_trunc, 1)
+                P_b = np.polyfit(t_fit, msd_b_trunc[fit_slice], 1)
                 fit_msd_b = np.polyval(P_b, time_ps_trunc)
                 D_b = max(0.0, P_b[0] / 2.0) * 1e-4
 
-                P_c = np.polyfit(time_ps_trunc, msd_c_trunc, 1)
+                P_c = np.polyfit(t_fit, msd_c_trunc[fit_slice], 1)
                 fit_msd_c = np.polyval(P_c, time_ps_trunc)
                 D_c = max(0.0, P_c[0] / 2.0) * 1e-4
-                
-                P_col = np.polyfit(time_ps_trunc, msd_collective_trunc, 1)
+
+                P_col = np.polyfit(t_fit, msd_col_sel_trunc[fit_slice], 1)
                 fit_msd_col = np.polyval(P_col, time_ps_trunc)
-                D_sigma = max(0.0, P_col[0] / 6.0) * 1e-4
-                
+                D_sigma = max(0.0, P_col[0] / (2.0 * d_space)) * 1e-4
+
                 Haven_Ratio = (D_tot / D_sigma) if D_sigma > 1e-15 else 1.0
-                
+
+                # 运动指数 α：整段分析窗口的 log-log 斜率
                 t_rel = time_ps_trunc - time_ps_trunc[0]
-                m_rel = msd_trunc - msd_trunc[0]
+                m_rel = msd_sel_trunc - msd_sel_trunc[0]
                 valid = (t_rel > 0) & (m_rel > 0)
                 if np.sum(valid) > 2:
                     try:
@@ -323,6 +360,7 @@ class AIMDCalcWorker(ComputeWorker):
             msd_mode = ('tamsd' if str(self.p.get('msdMode', 'single')).lower() == 'tamsd'
                         else 'single')
             tamsd_time = tamsd_tot = tamsd_a = tamsd_b = tamsd_c = tamsd_col = None
+            tamsd_sel = tamsd_col_sel = None
             tamsd_fit_tot = tamsd_fit_a = tamsd_fit_b = tamsd_fit_c = tamsd_fit_col = None
             tamsd_full_time = tamsd_full_tot = tamsd_full_a = tamsd_full_b = tamsd_full_c = tamsd_full_col = None
 
@@ -347,6 +385,11 @@ class AIMDCalcWorker(ComputeWorker):
                     tamsd_col = ((T_col[:, 0, 0] + T_col[:, 1, 1] + T_col[:, 2, 2])
                                  / max(1, N_tgt))
 
+                    # 按扩散空间选取的 TAMSD 与集体 TAMSD
+                    tamsd_sel = sum(T_tamsd[:, k, k] for k in diff_comps)
+                    tamsd_col_sel = (sum(T_col[:, k, k] for k in diff_comps)
+                                     / max(1, N_tgt))
+
                     # 全轨迹 TAMSD（供 Full RMSD / Full MSD 的多时间原点展示使用）
                     T_all = tamsd_tensor(unwrappedCart)
                     tamsd_full_time = np.arange(numFrames) * dt_ps_local
@@ -359,39 +402,42 @@ class AIMDCalcWorker(ComputeWorker):
                     tamsd_full_col = ((T_col_all[:, 0, 0] + T_col_all[:, 1, 1] + T_col_all[:, 2, 2])
                                       / max(1, N_tgt))
 
-                    P_tot = np.polyfit(tamsd_time, tamsd_tot, 1)
-                    tamsd_fit_tot = np.polyval(P_tot, tamsd_time)
-                    D_tot = max(0.0, P_tot[0] / 6.0) * 1e-4
+                    t_lag_fit = tamsd_time[fit_slice]
+                    if len(t_lag_fit) > 2:
+                        P_tot = np.polyfit(t_lag_fit, tamsd_sel[fit_slice], 1)
+                        tamsd_fit_tot = np.polyval(P_tot, tamsd_time)
+                        D_tot = max(0.0, P_tot[0] / (2.0 * d_space)) * 1e-4
 
-                    P_a = np.polyfit(tamsd_time, tamsd_a, 1)
-                    tamsd_fit_a = np.polyval(P_a, tamsd_time)
-                    D_a = max(0.0, P_a[0] / 2.0) * 1e-4
+                        P_a = np.polyfit(t_lag_fit, tamsd_a[fit_slice], 1)
+                        tamsd_fit_a = np.polyval(P_a, tamsd_time)
+                        D_a = max(0.0, P_a[0] / 2.0) * 1e-4
 
-                    P_b = np.polyfit(tamsd_time, tamsd_b, 1)
-                    tamsd_fit_b = np.polyval(P_b, tamsd_time)
-                    D_b = max(0.0, P_b[0] / 2.0) * 1e-4
+                        P_b = np.polyfit(t_lag_fit, tamsd_b[fit_slice], 1)
+                        tamsd_fit_b = np.polyval(P_b, tamsd_time)
+                        D_b = max(0.0, P_b[0] / 2.0) * 1e-4
 
-                    P_c = np.polyfit(tamsd_time, tamsd_c, 1)
-                    tamsd_fit_c = np.polyval(P_c, tamsd_time)
-                    D_c = max(0.0, P_c[0] / 2.0) * 1e-4
+                        P_c = np.polyfit(t_lag_fit, tamsd_c[fit_slice], 1)
+                        tamsd_fit_c = np.polyval(P_c, tamsd_time)
+                        D_c = max(0.0, P_c[0] / 2.0) * 1e-4
 
-                    P_col = np.polyfit(tamsd_time, tamsd_col, 1)
-                    tamsd_fit_col = np.polyval(P_col, tamsd_time)
-                    D_sigma = max(0.0, P_col[0] / 6.0) * 1e-4
-                    Haven_Ratio = (D_tot / D_sigma) if D_sigma > 1e-15 else 1.0
+                        P_col = np.polyfit(t_lag_fit, tamsd_col_sel[fit_slice], 1)
+                        tamsd_fit_col = np.polyval(P_col, tamsd_time)
+                        D_sigma = max(0.0, P_col[0] / (2.0 * d_space)) * 1e-4
+                        Haven_Ratio = (D_tot / D_sigma) if D_sigma > 1e-15 else 1.0
 
-                    valid_alpha = (tamsd_time > 0) & (tamsd_tot > 0)
+                    valid_alpha = (tamsd_time > 0) & (tamsd_sel > 0)
                     if np.sum(valid_alpha) > 2:
                         try:
                             Alpha = np.polyfit(np.log(tamsd_time[valid_alpha]),
-                                               np.log(tamsd_tot[valid_alpha]), 1)[0]
+                                               np.log(tamsd_sel[valid_alpha]), 1)[0]
                         except Exception:
                             Alpha = 1.0
 
                     D_tensor = np.zeros((3, 3))
                     for a in range(3):
                         for b in range(3):
-                            slope = np.polyfit(tamsd_time, T_tamsd[:, a, b], 1)[0]
+                            slope = np.polyfit(
+                                t_lag_fit, T_tamsd[fit_slice, a, b], 1)[0]
                             D_tensor[a, b] = max(0.0, 0.5 * slope) * 1e-4
                     eig_vals, eig_vecs = np.linalg.eigh(D_tensor)
                     sort_order = np.argsort(eig_vals)[::-1]
@@ -406,6 +452,121 @@ class AIMDCalcWorker(ComputeWorker):
                         eta_Pa_s = (1.38e-23 * self.p['Temp_K']) / (
                             6 * np.pi * 1.0e-10 * D_tot * 1e-4)
                         Visc_cP = eta_Pa_s * 1000.0
+
+            # ----------------- 拟合诊断：窗口、局部导数、R² 扫描、分块误差 -----------------
+            dt_ps_fit = self.p['dt_fs'] / 1000.0
+            if msd_mode == 'tamsd' and tamsd_sel is not None:
+                active_time = tamsd_time
+                active_msd = tamsd_sel
+            else:
+                active_time = time_ps_trunc
+                active_msd = msd_sel_trunc
+            n_active = len(active_time)
+
+            fit_r2_total = 0.0
+            fit_upper_pct = np.array([])
+            fit_upper_r2 = np.array([])
+            if n_active > 0:
+                _, _, fit_r2_total = linear_fit_with_r2(
+                    active_time[fit_slice], active_msd[fit_slice])
+                fit_upper_pct, fit_upper_r2 = linear_fit_r2_scan(
+                    active_time, active_msd, lo_index=fit_lo_idx)
+
+            derivative = (np.gradient(active_msd, active_time)
+                          if n_active > 1 else np.zeros(n_active))
+            if n_active > 0:
+                fit_window_time = (float(active_time[fit_lo_idx]),
+                                   float(active_time[fit_hi_idx]))
+            else:
+                fit_window_time = (None, None)
+
+            # 分块：每块内部重新计算 MSD（不跨块边界）。块长必须容纳拟合窗口，
+            # 因此块数会按 fit_hi_idx 自动缩减；块数不足 2 时不估计采样误差。
+            block_count_used = 0
+            block_length_frames = 0
+            block_time_ps = None
+            block_msd_curves = None
+            block_Ds = None
+            block_D_mean = block_D_std = block_D_rsd = None
+            block_note = None
+            win_frames = unwrappedCart[idx_range]
+            n_window_frames = win_frames.shape[0]
+
+            if block_count_requested < 2:
+                block_note = "Block count < 2：未计算分块误差。"
+            elif n_window_frames < 2:
+                block_note = "分析窗口过短，无法分块。"
+            else:
+                min_frames = max(fit_hi_idx + 1, 3)
+                max_blocks = n_window_frames // min_frames
+                if max_blocks >= 2:
+                    block_count_used = int(min(block_count_requested, max_blocks))
+                    blocks = split_blocks(n_window_frames, block_count_used)
+                    if blocks:
+                        block_length_frames = blocks[0][1] - blocks[0][0]
+                        block_time_ps = np.arange(block_length_frames) * dt_ps_fit
+                        t_fit_block = block_time_ps[fit_slice]
+                        curves, Ds = [], []
+                        for b_start, b_stop in blocks:
+                            seg = win_frames[b_start:b_stop]
+                            if msd_mode == 'tamsd':
+                                Tb = tamsd_tensor(seg)
+                                curve = sum(Tb[:, k, k] for k in diff_comps)
+                            else:
+                                db = seg - seg[0:1]
+                                curve = np.mean(
+                                    np.sum(db[:, :, list(diff_comps)] ** 2, axis=2), axis=1)
+                            curves.append(curve)
+                            if len(t_fit_block) > 2:
+                                slope = np.polyfit(
+                                    t_fit_block, curve[fit_slice], 1)[0]
+                                Ds.append(max(0.0, slope / (2.0 * d_space)) * 1e-4)
+                        block_msd_curves = np.asarray(curves)
+                        if Ds:
+                            block_Ds = np.asarray(Ds)
+                            block_D_mean = float(np.mean(block_Ds))
+                            block_D_std = (float(np.std(block_Ds, ddof=1))
+                                           if len(block_Ds) > 1 else 0.0)
+                            block_D_rsd = (float(block_D_std / block_D_mean)
+                                           if block_D_mean > 0 else None)
+                    if block_count_used < block_count_requested:
+                        block_note = (
+                            f"拟合窗口相对轨迹过长，区块数已自动由 "
+                            f"{block_count_requested} 减为 {block_count_used}"
+                            "（每块必须容纳所选拟合窗口）。")
+                else:
+                    block_note = (
+                        "拟合窗口过长：每个区块不足以容纳所选拟合窗口。"
+                        "请减小 Fit Upper (%) 后重新计算分块误差。")
+
+            fit_diag = {
+                'msd_mode': msd_mode,
+                'diffusion_space': diffusion_space,
+                'diffusion_dims': int(d_space),
+                'diffusion_components': tuple(int(c) for c in diff_comps),
+                'fit_lo_pct': float(fit_lo_pct),
+                'fit_hi_pct': float(fit_hi_pct),
+                'fit_lo_index': int(fit_lo_idx),
+                'fit_hi_index': int(fit_hi_idx),
+                'fit_window_time_ps': fit_window_time,
+                'fit_r2_total': float(fit_r2_total),
+                'analysis_time_ps': active_time,
+                'analysis_msd': active_msd,
+                'derivative': derivative,
+                'fit_upper_pct': fit_upper_pct,
+                'fit_upper_r2': fit_upper_r2,
+                'block_count_requested': int(block_count_requested),
+                'block_count_used': int(block_count_used),
+                'block_length_frames': int(block_length_frames),
+                'block_length_ps': float(block_length_frames * dt_ps_fit),
+                'block_time_ps': block_time_ps,
+                'block_msd_curves': block_msd_curves,
+                'block_D_cm2_s': block_Ds,
+                'block_D_mean': block_D_mean,
+                'block_D_std': block_D_std,
+                'block_D_rsd': block_D_rsd,
+                'block_note': block_note,
+            }
 
             # VACF 与 VDOS
             dt_ps = self.p['dt_fs'] / 1000.0
@@ -461,6 +622,7 @@ class AIMDCalcWorker(ComputeWorker):
                 'fit_msd_col': fit_msd_col,
                 'msd_mode': msd_mode,
                 'unwrap_diagnostics': unwrap_diag,
+                'fit_diagnostics': fit_diag,
                 'tamsd_time': tamsd_time, 'tamsd_total': tamsd_tot,
                 'tamsd_a': tamsd_a, 'tamsd_b': tamsd_b, 'tamsd_c': tamsd_c,
                 'tamsd_col': tamsd_col,

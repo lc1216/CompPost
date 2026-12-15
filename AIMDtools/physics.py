@@ -225,3 +225,112 @@ def tamsd_total(coords):
     """总的时间平均 MSD(τ) = tr[TAMSD 张量]，形状 ``(N,)``。"""
     T = tamsd_tensor(coords)
     return T[:, 0, 0] + T[:, 1, 1] + T[:, 2, 2]
+
+
+# ---------------------------------------------------------------------------
+# 扩散拟合诊断（拟合窗口、R²、分块误差）
+# ---------------------------------------------------------------------------
+#: 可选的扩散空间：标签 -> (笛卡尔维数 d, 纳入求和的笛卡尔分量下标)。
+#: 依据 D = slope / (2d)：3D 的 xyz 总 MSD 除以 6，面内 xy 总 MSD 除以 4，
+#: 单方向 MSD 除以 2。
+DIFFUSION_SPACES = {
+    "3D (xyz)": (3, (0, 1, 2)),
+    "2D (xy)": (2, (0, 1)),
+    "2D (xz)": (2, (0, 2)),
+    "2D (yz)": (2, (1, 2)),
+    "1D (x)": (1, (0,)),
+    "1D (y)": (1, (1,)),
+    "1D (z)": (1, (2,)),
+}
+
+
+def fit_window_indices(n_points, lo_pct, hi_pct):
+    """把百分比拟合窗口换算为闭区间下标 ``(lo, hi)``。
+
+    ``lo_pct`` / ``hi_pct`` 相对整条时间轴的长度（0–100）。越界值会被夹到
+    [0, 100]；若顺序填反则互换；若窗口退化到不足两个点，则向两侧扩展一个点，
+    尽量保证线性拟合有意义。返回的下标保证 ``0 <= lo < hi <= n_points-1``
+    （当 ``n_points >= 2``）。
+    """
+    n = int(n_points)
+    if n <= 0:
+        return 0, -1
+    if n == 1:
+        return 0, 0
+    lo_pct = float(np.clip(lo_pct, 0.0, 100.0))
+    hi_pct = float(np.clip(hi_pct, 0.0, 100.0))
+    if hi_pct < lo_pct:
+        lo_pct, hi_pct = hi_pct, lo_pct
+    lo = int(round(lo_pct / 100.0 * (n - 1)))
+    hi = int(round(hi_pct / 100.0 * (n - 1)))
+    if hi <= lo:
+        if lo < n - 1:
+            hi = lo + 1
+        else:
+            lo = hi - 1
+    # 线性拟合至少需要 3 个点；窗口太窄时向两侧补足
+    if n >= 3 and hi - lo < 2:
+        if lo + 2 <= n - 1:
+            hi = lo + 2
+        else:
+            lo = max(0, hi - 2)
+    return lo, hi
+
+
+def linear_fit_with_r2(x, y):
+    """最小二乘直线拟合 ``y = slope*x + intercept``，返回 ``(slope, intercept, r2)``。
+
+    ``R²`` 只描述所选窗口内的线性形状；它**不是**扩散系数的独立统计误差。
+    """
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    if x.size < 2 or x.size != y.size:
+        return 0.0, 0.0, 0.0
+    slope, intercept = np.polyfit(x, y, 1)
+    y_hat = slope * x + intercept
+    ss_res = float(np.sum((y - y_hat) ** 2))
+    ss_tot = float(np.sum((y - np.mean(y)) ** 2))
+    r2 = 1.0 - ss_res / ss_tot if ss_tot > 0 else 0.0
+    return float(slope), float(intercept), float(r2)
+
+
+def linear_fit_r2_scan(x, y, lo_index=0, upper_pcts=None):
+    """扫描拟合上限，返回每个上限对应的线性拟合 ``R²``。
+
+    固定下界 ``lo_index``，把上界从时间轴的较小比例逐步放大到 100%，用于
+    检查扩散系数对拟合窗口的敏感性（R² 高不代表采样误差小）。
+    """
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    n = min(x.size, y.size)
+    if upper_pcts is None:
+        upper_pcts = np.arange(10.0, 101.0, 5.0)
+    pcts = np.asarray(upper_pcts, dtype=float)
+    r2_values = np.full(pcts.shape, np.nan, dtype=float)
+    if n < 3:
+        return pcts, r2_values
+    lo = int(np.clip(lo_index, 0, n - 1))
+    for i, pct in enumerate(pcts):
+        hi = int(round(float(pct) / 100.0 * (n - 1)))
+        hi = int(np.clip(hi, 0, n - 1))
+        if hi - lo < 2:
+            continue
+        _slope, _intercept, r2 = linear_fit_with_r2(x[lo:hi + 1], y[lo:hi + 1])
+        r2_values[i] = r2
+    return pcts, r2_values
+
+
+def split_blocks(n_frames, n_blocks):
+    """把 ``n_frames`` 帧等分为 ``n_blocks`` 个不重叠区块。
+
+    返回 ``[(start, stop), ...]``（``stop`` 开区间）。不足整数倍的尾部帧
+    被丢弃，保证每个区块等长；当无法形成至少两个点的区块时返回空列表。
+    """
+    n_frames = int(n_frames)
+    n_blocks = int(n_blocks)
+    if n_frames < 2 or n_blocks < 1:
+        return []
+    block_len = n_frames // n_blocks
+    if block_len < 2:
+        return []
+    return [(i * block_len, (i + 1) * block_len) for i in range(n_blocks)]

@@ -17,10 +17,10 @@ class ExportDialog(QDialog):
         self.list_widget = QListWidget()
         self.list_widget.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.list_widget.addItems([
-            "1. MSD (Total, a/b/c & Collective) & Linear Fits",
+            "1. MSD (Total, a/b/c & Collective) + Fits, Derivative, Fit R² Scan & Block MSD",
             "2. RMSD (Total & a,b,c Components) & Radius of Gyration (Rg)",
             "3. RMSF (Total & a,b,c Components) per Atom",
-            "4. Physicochemical & 3D Diffusion Tensor Report (D1, D2, D3, FA, Haven)",
+            "4. Physicochemical & 3D Tensor Report + Fit Diagnostics (window, R², block RSD)",
             "5. FEL Landscapes (Density & Energy)",
             "6. PCA Landscapes (Density & Energy)",
             "7. 🌟 Export Current Preview Data Only",

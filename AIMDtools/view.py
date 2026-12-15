@@ -12,7 +12,7 @@ from matplotlib.figure import Figure
 import matplotlib.pyplot as plt
 
 from AIMDtools.utils import AIMDParser
-from AIMDtools.physics import number_density, nernst_einstein_sigma
+from AIMDtools.physics import DIFFUSION_SPACES, number_density, nernst_einstein_sigma
 from comppost_core.pbc import format_ambiguity_warning, unwrap_trajectory
 from AIMDtools.dialogs import ExportDialog, SuperposeSetupDialog, OverlapFixDialog
 from AIMDtools.worker import AIMDCalcWorker
@@ -137,6 +137,46 @@ class AIMDMainWidget(QWidget):
             "Time-averaged (TAMSD): 对所有时间起点求平均，曲线更平滑、统计更稳健。\n"
             "TAMSD 使用 Start Frame ~ End 的分析窗口。")
         lay_p.addWidget(self.cb_msd, 9, 1)
+
+        lay_p.addWidget(QLabel("Fit Window (%):"), 10, 0)
+        fit_row = QHBoxLayout()
+        self.spin_fit_lo = QDoubleSpinBox()
+        self.spin_fit_lo.setRange(0.0, 100.0); self.spin_fit_lo.setValue(0.0)
+        self.spin_fit_lo.setSingleStep(5.0); self.spin_fit_lo.setDecimals(1)
+        self.spin_fit_lo.setSuffix("%")
+        self.spin_fit_hi = QDoubleSpinBox()
+        self.spin_fit_hi.setRange(0.0, 100.0); self.spin_fit_hi.setValue(100.0)
+        self.spin_fit_hi.setSingleStep(5.0); self.spin_fit_hi.setDecimals(1)
+        self.spin_fit_hi.setSuffix("%")
+        self.spin_fit_lo.setToolTip(
+            "线性拟合区间的下界，单位是分析窗口（Start~End）时长的百分比。\n"
+            "先用 MSD Local Derivative / Fit R² vs Upper Limit 图观察线性扩散段，\n"
+            "再把短时弹道/受限段排除掉。")
+        self.spin_fit_hi.setToolTip(
+            "线性拟合区间的上界（分析窗口时长的百分比）。\n"
+            "分块误差要求每个区块长度容纳此拟合窗口；拟合上限过大时分块误差会显示 N/A。")
+        fit_row.addWidget(self.spin_fit_lo)
+        fit_row.addWidget(QLabel("–"))
+        fit_row.addWidget(self.spin_fit_hi)
+        lay_p.addLayout(fit_row, 10, 1)
+
+        lay_p.addWidget(QLabel("Diffusion Space:"), 11, 0)
+        self.cb_space = QComboBox()
+        self.cb_space.addItems(list(DIFFUSION_SPACES.keys()))
+        self.cb_space.setToolTip(
+            "按 D = slope / (2d) 选择纳入 MSD 求和的笛卡尔分量：\n"
+            "3D (xyz) 除以 6；2D (xy/xz/yz) 除以 4；1D 单方向除以 2。\n"
+            "表面/真空体系可选 2D 面内分量，排除受约束的法向运动。")
+        lay_p.addWidget(self.cb_space, 11, 1)
+
+        lay_p.addWidget(QLabel("Blocks (error):"), 12, 0)
+        self.spin_blocks = QSpinBox()
+        self.spin_blocks.setRange(0, 50); self.spin_blocks.setValue(4)
+        self.spin_blocks.setToolTip(
+            "把分析窗口分成多少个不重叠区块来估计 D 的采样误差（RSD）。\n"
+            "每个区块长度必须容纳拟合窗口；不满足时区块数会自动减少，\n"
+            "不足 2 块则分块误差记为 N/A。区块间仍可能相关，应与重复独立轨迹互相印证。")
+        lay_p.addWidget(self.spin_blocks, 12, 1)
         lay_left.addWidget(gb_params)
 
         gb_artifact = QGroupBox("3. Superimposed Channel Artifact")
@@ -194,6 +234,8 @@ class AIMDMainWidget(QWidget):
         self.cb_plot1.addItems([
             '- Std Dynamics Plots -', 'Full RMSD', 'Full RMSF', 'Full Rg',
             'Eq. RMSD', 'Eq. RMSF', 'Eq. Radius of Gyration (Rg)',
+            'MSD Local Derivative (dMSD/dt)', 'Fit Quality R² vs Upper Limit',
+            'Segment MSD (blocks)',
             'Collective vs Tracer MSD', 'Velocity Autocorrelation (VACF)', 'Phonon VDOS Spectrum',
             '🧭 3D Diffusion Tensor Ellipsoid', '🕸️ Cage Hopping Transition Matrix', '🕸️ Cage Residence Lifetimes'
         ])
@@ -224,7 +266,8 @@ class AIMDMainWidget(QWidget):
             'D_a (cm²/s):', 'D_b (cm²/s):', 'D_c (cm²/s):',
             'D1_principal (cm²/s):', 'D2_second (cm²/s):', 'D3_minor (cm²/s):', 'Anisotropy (FA):',
             'Viscosity η (cP):', 'Motion Index α:', 'Avg B-factor (Å²):', 'Avg Gyration Rg (Å):',
-            'σ_NE (S/cm):', 'σ_collective (S/cm):'
+            'σ_NE (S/cm):', 'σ_collective (S/cm):',
+            'Fit R² / window:', 'D space / block RSD:'
         ]
         self.metric_edits = {}
         for text in labels:
@@ -233,6 +276,14 @@ class AIMDMainWidget(QWidget):
             ed = QLineEdit("-"); ed.setReadOnly(True)
             lay_data.addWidget(ed)
             self.metric_edits[text] = ed
+
+        self.metric_edits['Fit R² / window:'].setToolTip(
+            "R² 只描述所选拟合窗口内的线性形状，不是独立统计误差。\n"
+            "窗口敏感性请看 Fit Quality R² vs Upper Limit 图。")
+        self.metric_edits['D space / block RSD:'].setToolTip(
+            "分块 RSD：将分析窗口分成不重叠区块，每块内部按相同拟合窗口重新求 D，\n"
+            "再取区块间 D 的标准差 / 均值。区块长度必须容纳所选拟合窗口，\n"
+            "否则块数自动减少或显示 N/A；区块之间仍可能相关，宜与多条独立轨迹互证。")
 
         # 电导率换算需要载流子电荷数（Li⁺/Na⁺ = 1，Mg²⁺ = 2，Al³⁺ = 3）
         lbl_z = QLabel("Carrier charge z:")
@@ -343,7 +394,11 @@ class AIMDMainWidget(QWidget):
             'dt_fs': self.spin_dt.value(), 'Temp_K': self.spin_T.value(),
             'startFrame': self.spin_start.value(), 'endFrame': endFrame, 'comMode': self.cb_com.currentText(),
             'originAtStart': self.chk_origin.isChecked(),
-            'msdMode': 'tamsd' if self.cb_msd.currentIndex() == 1 else 'single'
+            'msdMode': 'tamsd' if self.cb_msd.currentIndex() == 1 else 'single',
+            'fitLoPct': self.spin_fit_lo.value(),
+            'fitHiPct': self.spin_fit_hi.value(),
+            'diffusionSpace': self.cb_space.currentText(),
+            'blockCount': self.spin_blocks.value(),
         }
         self.btn_calc.setEnabled(False); self.worker = AIMDCalcWorker(params)
         self.worker.setParent(self)  # 由本控件管理 worker，避免运行中关窗导致悬空线程对象
@@ -403,18 +458,51 @@ class AIMDMainWidget(QWidget):
             self.metric_edits['σ_NE (S/cm):'].setText("N/A")
             self.metric_edits['σ_collective (S/cm):'].setText("N/A")
 
+        diag = result.get('fit_diagnostics') or {}
+        fit_r2 = diag.get('fit_r2_total')
+        fit_win = diag.get('fit_window_time_ps')
+        if fit_r2 is not None and fit_win and fit_win[0] is not None:
+            self.metric_edits['Fit R² / window:'].setText(
+                f"R²={fit_r2:.4f} | {fit_win[0]:.2f}–{fit_win[1]:.2f} ps")
+        else:
+            self.metric_edits['Fit R² / window:'].setText("N/A")
+        space_text = diag.get('diffusion_space', 'N/A')
+        used_blocks = diag.get('block_count_used') or 0
+        block_rsd = diag.get('block_D_rsd')
+        if used_blocks >= 2 and block_rsd is not None:
+            self.metric_edits['D space / block RSD:'].setText(
+                f"{space_text} | N={used_blocks}, RSD={block_rsd:.3f}")
+        else:
+            self.metric_edits['D space / block RSD:'].setText(
+                f"{space_text} | block RSD N/A")
+
         self.ax_top.clear()
         elem_name = self.cb_elem.currentText()
+        diag = result.get('fit_diagnostics') or {}
+        space = diag.get('diffusion_space', '3D (xyz)')
+        fit_win = diag.get('fit_window_time_ps')
+        active_t = diag.get('analysis_time_ps')
+        active_msd = diag.get('analysis_msd')
+
+        def _fit_mask(t):
+            if fit_win and fit_win[0] is not None:
+                return (t >= fit_win[0] - 1e-12) & (t <= fit_win[1] + 1e-12)
+            return np.ones(len(t), dtype=bool)
+
         if result.get('msd_mode') == 'tamsd' and result.get('tamsd_time') is not None:
             t_lag = result['tamsd_time']
             self.ax_top.plot(t_lag, result['tamsd_total'], color='#111827', lw=1.8, label='Total TAMSD')
             self.ax_top.plot(t_lag, result['tamsd_a'], color='#e11d48', lw=1.2, alpha=0.9, label=f'{elem_name}-a axis')
             self.ax_top.plot(t_lag, result['tamsd_b'], color='#ca8a04', lw=1.2, alpha=0.9, label=f'{elem_name}-b axis')
             self.ax_top.plot(t_lag, result['tamsd_c'], color='#2563eb', lw=1.2, alpha=0.9, label=f'{elem_name}-c axis')
-            self.ax_top.plot(t_lag, result['tamsd_fit_tot'], color='#111827', ls='--', lw=1.4, label='Fit Total')
-            self.ax_top.plot(t_lag, result['tamsd_fit_a'], color='#e11d48', ls='--', lw=1.2, label='Fit a')
-            self.ax_top.plot(t_lag, result['tamsd_fit_b'], color='#ca8a04', ls='--', lw=1.2, label='Fit b')
-            self.ax_top.plot(t_lag, result['tamsd_fit_c'], color='#2563eb', ls='--', lw=1.2, label='Fit c')
+            if space != '3D (xyz)' and active_msd is not None and active_t is not None:
+                self.ax_top.plot(active_t, active_msd, color='#7c3aed', lw=1.5, label=f'TAMSD ({space})')
+            mask = _fit_mask(t_lag)
+            if mask.sum() > 1:
+                self.ax_top.plot(t_lag[mask], result['tamsd_fit_tot'][mask], color='#111827', ls='--', lw=1.4, label='Fit Total' if space == '3D (xyz)' else f'Fit {space}')
+                self.ax_top.plot(t_lag[mask], result['tamsd_fit_a'][mask], color='#e11d48', ls='--', lw=1.2, label='Fit a')
+                self.ax_top.plot(t_lag[mask], result['tamsd_fit_b'][mask], color='#ca8a04', ls='--', lw=1.2, label='Fit b')
+                self.ax_top.plot(t_lag[mask], result['tamsd_fit_c'][mask], color='#2563eb', ls='--', lw=1.2, label='Fit c')
             self.ax_top.set_title("Time-Averaged MSD (TAMSD) & Crystal Axis Components")
             self.ax_top.set_xlabel("Lag Time Δt (ps)")
         else:
@@ -423,11 +511,15 @@ class AIMDMainWidget(QWidget):
             self.ax_top.plot(t_full, result['msd_a_full'], color='#e11d48', lw=1.2, alpha=0.9, label=f'{elem_name}-a axis')
             self.ax_top.plot(t_full, result['msd_b_full'], color='#ca8a04', lw=1.2, alpha=0.9, label=f'{elem_name}-b axis')
             self.ax_top.plot(t_full, result['msd_c_full'], color='#2563eb', lw=1.2, alpha=0.9, label=f'{elem_name}-c axis')
+            if space != '3D (xyz)' and active_msd is not None and active_t is not None:
+                self.ax_top.plot(active_t, active_msd, color='#7c3aed', lw=1.5, label=f'MSD ({space})')
             if len(t_trunc) > 2:
-                self.ax_top.plot(t_trunc, result['fit_msd_tot'], color='#111827', ls='--', lw=1.4, label='Fit Total')
-                self.ax_top.plot(t_trunc, result['fit_msd_a'], color='#e11d48', ls='--', lw=1.2, label='Fit a')
-                self.ax_top.plot(t_trunc, result['fit_msd_b'], color='#ca8a04', ls='--', lw=1.2, label='Fit b')
-                self.ax_top.plot(t_trunc, result['fit_msd_c'], color='#2563eb', ls='--', lw=1.2, label='Fit c')
+                mask = _fit_mask(t_trunc)
+                if mask.sum() > 1:
+                    self.ax_top.plot(t_trunc[mask], result['fit_msd_tot'][mask], color='#111827', ls='--', lw=1.4, label='Fit Total' if space == '3D (xyz)' else f'Fit {space}')
+                    self.ax_top.plot(t_trunc[mask], result['fit_msd_a'][mask], color='#e11d48', ls='--', lw=1.2, label='Fit a')
+                    self.ax_top.plot(t_trunc[mask], result['fit_msd_b'][mask], color='#ca8a04', ls='--', lw=1.2, label='Fit b')
+                    self.ax_top.plot(t_trunc[mask], result['fit_msd_c'][mask], color='#2563eb', ls='--', lw=1.2, label='Fit c')
             self.ax_top.set_title("Mean Square Displacement (MSD) & Crystal Axis Components")
             self.ax_top.set_xlabel("Time (ps)")
         self.ax_top.set_ylabel("MSD (Å²)")
@@ -496,7 +588,67 @@ class AIMDMainWidget(QWidget):
                 elif 'Full PC2 vs Energy' in mode: do_fel_plot(pd['pc2_full'], pd['energies_full'], None, 'PC2', 'Relative Energy (eV)')
                 elif 'Full PC1 vs PC2' in mode: do_fel_plot(pd['pc1_full'], pd['pc2_full'], pd['energies_full'], 'Full PC1', 'Full PC2', True)
         else:
-            if 'Full RMSD' in mode:
+            diag = pd.get('fit_diagnostics') or {}
+            if 'MSD Local Derivative' in mode:
+                t = diag.get('analysis_time_ps')
+                msd = diag.get('analysis_msd')
+                deriv = diag.get('derivative')
+                if t is None or msd is None or deriv is None or len(t) < 2:
+                    ax.text(0.5, 0.5, "MSD derivative data unavailable.",
+                            ha='center', va='center')
+                else:
+                    is_tamsd = diag.get('msd_mode') == 'tamsd'
+                    ax.plot(t, msd, color='#111827', lw=1.8,
+                            label='TAMSD' if is_tamsd else 'MSD')
+                    ax.set_xlabel('Lag Time Δt (ps)' if is_tamsd else 'Time (ps)')
+                    ax.set_ylabel('MSD (Å²)')
+                    ax2 = ax.twinx()
+                    ax2.plot(t, deriv, color='#dc2626', lw=1.3, label='dMSD/dt')
+                    ax2.set_ylabel('dMSD/dt (Å²/ps)', color='#dc2626')
+                    win = diag.get('fit_window_time_ps') or (None, None)
+                    if win[0] is not None:
+                        ax.axvline(win[0], color='0.45', ls=':', lw=1.2)
+                    if win[1] is not None and win[1] != win[0]:
+                        ax.axvline(win[1], color='0.45', ls=':', lw=1.2)
+                    ax.set_title("MSD & Local Derivative (dMSD/dt)")
+                    h1, l1 = ax.get_legend_handles_labels()
+                    h2, l2 = ax2.get_legend_handles_labels()
+                    if h1 or h2:
+                        ax.legend(h1 + h2, l1 + l2, loc='upper left', fontsize=8)
+            elif 'Fit Quality' in mode or 'R² vs' in mode or 'R2 vs' in mode:
+                pcts = diag.get('fit_upper_pct')
+                r2 = diag.get('fit_upper_r2')
+                if pcts is None or r2 is None or len(pcts) == 0:
+                    ax.text(0.5, 0.5, "Fit R² scan unavailable.",
+                            ha='center', va='center')
+                else:
+                    valid = np.isfinite(r2)
+                    ax.plot(pcts[valid], r2[valid], 'o-', color='#111827', ms=4, lw=1.2)
+                    cur_hi = diag.get('fit_hi_pct')
+                    if cur_hi is not None:
+                        ax.axvline(cur_hi, color='#dc2626', ls=':', lw=1.2,
+                                   label=f'Chosen upper = {cur_hi:.0f}%')
+                    ax.set_xlabel('Fit upper limit (% of analysis window)')
+                    ax.set_ylabel('R²')
+                    ax.set_title('Fit Quality R² vs Upper Limit')
+                    ax.text(0.02, 0.02, 'R² = linearity only; not a sampling error',
+                            transform=ax.transAxes, fontsize=7, color='0.35')
+                    ax.legend(loc='lower left', fontsize=8)
+            elif 'Segment MSD' in mode or 'Block MSD' in mode:
+                curves = diag.get('block_msd_curves')
+                t = diag.get('block_time_ps')
+                if curves is None or t is None or np.ndim(curves) != 2 or curves.shape[0] < 1:
+                    note = diag.get('block_note') or 'Block MSD unavailable.'
+                    ax.text(0.5, 0.5, note, ha='center', va='center', wrap=True)
+                    ax.set_title('Segment MSD (blocks)')
+                else:
+                    for i, curve in enumerate(curves):
+                        ax.plot(t, curve, lw=1.1, label=f'Segment {i+1}')
+                    ax.set_xlabel('Lag Time Δt (ps)' if diag.get('msd_mode') == 'tamsd' else 'Time within block (ps)')
+                    ax.set_ylabel('MSD (Å²)')
+                    ax.set_title(f'Segment MSD ({curves.shape[0]} non-overlapping blocks)')
+                    ax.legend(loc='upper left', fontsize=7.5, ncol=2)
+            elif 'Full RMSD' in mode:
                 if pd.get('msd_mode') == 'tamsd' and pd.get('tamsd_full_time') is not None:
                     t = pd['tamsd_full_time']
                     ax.plot(t, np.sqrt(np.maximum(pd['tamsd_full_total'], 0.0)), color='#111827', lw=1.8, label='Total TARMSD')
@@ -784,6 +936,26 @@ class AIMDMainWidget(QWidget):
                             for row in zip(*cols):
                                 f.write("\t".join([f"{x:.6f}" if isinstance(x, (float, np.floating)) else str(x) for x in row]) + "\n")
 
+                    diag = pd.get('fit_diagnostics') or {}
+                    if diag.get('analysis_time_ps') is not None and len(diag.get('analysis_time_ps', [])) > 0:
+                        with open(os.path.join(out_dir, '01c_MD_Local_Derivative.txt'), 'w', encoding='utf-8') as f:
+                            f.write("Time(ps)\tMSD_selected(A^2)\tdMSD_dt(A^2/ps)\n")
+                            for t_i, m_i, d_i in zip(diag['analysis_time_ps'], diag['analysis_msd'], diag['derivative']):
+                                f.write(f"{t_i:.6f}\t{m_i:.6f}\t{d_i:.6f}\n")
+                    if diag.get('fit_upper_pct') is not None and len(diag.get('fit_upper_pct', [])) > 0:
+                        with open(os.path.join(out_dir, '01d_MD_Fit_R2_vs_UpperLimit.txt'), 'w', encoding='utf-8') as f:
+                            f.write("UpperLimit_percent\tR2\n")
+                            for p_i, r2_i in zip(diag['fit_upper_pct'], diag['fit_upper_r2']):
+                                f.write(f"{p_i:.3f}\t{r2_i:.6f}\n")
+                    if diag.get('block_msd_curves') is not None and diag.get('block_time_ps') is not None:
+                        curves = diag['block_msd_curves']
+                        with open(os.path.join(out_dir, '01e_MD_Block_MSD.txt'), 'w', encoding='utf-8') as f:
+                            headers = ["Time(ps)"] + [f"Segment_{i+1}_MSD" for i in range(curves.shape[0])]
+                            f.write("\t".join(headers) + "\n")
+                            cols = [diag['block_time_ps']] + [curves[i] for i in range(curves.shape[0])]
+                            for row in zip(*cols):
+                                f.write("\t".join(f"{x:.6f}" for x in row) + "\n")
+
                 elif choice == 1:
                     with open(os.path.join(out_dir, '02_MD_RMSD_and_Rg.txt'), 'w', encoding='utf-8') as f:
                         headers = ["Time_Full(ps)", "RMSD_Full", "RMSD_a_Full", "RMSD_b_Full", "RMSD_c_Full", "Rg_Full", "Rg_x_Full", "Rg_y_Full", "Rg_z_Full",
@@ -839,6 +1011,28 @@ class AIMDMainWidget(QWidget):
                         for i in range(3):
                             v = pd['eig_vecs'][:, i]
                             f.write(f"Axis {i+1} (D={pd['eig_vals'][i]:.4e} cm^2/s):\t[{v[0]:.4f}, {v[1]:.4f}, {v[2]:.4f}]\n")
+
+                        diag = pd.get('fit_diagnostics') or {}
+                        if diag:
+                            f.write("\n=== Fit Diagnostics (MSD / Diffusion) ===\n")
+                            f.write(f"MSD mode:\t{diag.get('msd_mode')}\n")
+                            f.write(f"Diffusion space:\t{diag.get('diffusion_space')} (d={diag.get('diffusion_dims')})\n")
+                            f.write(f"Fit window (%):\t{diag.get('fit_lo_pct')} - {diag.get('fit_hi_pct')}\n")
+                            win = diag.get('fit_window_time_ps')
+                            if win and win[0] is not None:
+                                f.write(f"Fit window (ps):\t{win[0]:.4f} - {win[1]:.4f}\n")
+                            f.write(f"Fit R^2 (total):\t{diag.get('fit_r2_total', 0.0):.6f}\n")
+                            f.write(f"Blocks requested / used:\t{diag.get('block_count_requested')} / {diag.get('block_count_used')}\n")
+                            f.write(f"Block length (frames / ps):\t{diag.get('block_length_frames')} / {diag.get('block_length_ps', 0.0):.4f}\n")
+                            bDs = diag.get('block_D_cm2_s')
+                            if bDs is not None:
+                                f.write(f"Block D mean (cm^2/s):\t{diag.get('block_D_mean'):.6e}\n")
+                                f.write(f"Block D std (cm^2/s):\t{diag.get('block_D_std'):.6e}\n")
+                                rsd = diag.get('block_D_rsd')
+                                f.write(f"Block D RSD:\t{rsd if rsd is not None else 'N/A'}\n")
+                                f.write("Block D values (cm^2/s):\t" + ", ".join(f"{v:.6e}" for v in bDs) + "\n")
+                            if diag.get('block_note'):
+                                f.write(f"Block note:\t{diag.get('block_note')}\n")
 
                 elif choice == 4:
                     with open(os.path.join(out_dir, '05_MD_FEL_Landscapes.txt'), 'w', encoding='utf-8') as f:

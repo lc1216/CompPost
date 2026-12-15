@@ -340,3 +340,45 @@ def test_aimd_rmsd_plots_switch_to_tarmsd(qapp):
         assert np.allclose(ax.get_lines()[0].get_ydata(), np.sqrt(pd["tamsd_total"]))
     finally:
         w.deleteLater()
+
+
+def test_aimd_fit_diagnostics_controls_and_plots(qapp):
+    from AIMDtools.view import AIMDMainWidget
+
+    w = AIMDMainWidget()
+    try:
+        assert w.spin_fit_lo.value() == 0.0
+        assert w.spin_fit_hi.value() == 100.0
+        assert w.cb_space.currentText() == "3D (xyz)"
+        assert w.spin_blocks.value() == 4
+
+        n = 6
+        t = np.arange(n) * 0.1
+        diag = {
+            "msd_mode": "single",
+            "analysis_time_ps": t,
+            "analysis_msd": t ** 2,
+            "derivative": 2 * t,
+            "fit_window_time_ps": (0.1, 0.4),
+            "fit_upper_pct": np.array([20.0, 60.0, 100.0]),
+            "fit_upper_r2": np.array([1.0, 0.99, 0.95]),
+            "fit_hi_pct": 40.0,
+            "block_msd_curves": np.vstack([t ** 2, t ** 2 * 1.1]),
+            "block_time_ps": t,
+            "block_note": None,
+            "block_count_used": 2,
+            "block_D_rsd": 0.1,
+            "diffusion_space": "3D (xyz)",
+        }
+        w.plot_data = {"time_ps_full": t, "fit_diagnostics": diag}
+
+        w.switch_plot("MSD Local Derivative (dMSD/dt)")
+        assert len(w.fig_bot.axes) == 2
+
+        w.switch_plot("Fit Quality R² vs Upper Limit")
+        assert len(w.fig_bot.axes) == 1
+
+        w.switch_plot("Segment MSD (blocks)")
+        assert len(w.fig_bot.axes[0].lines) == 2
+    finally:
+        w.deleteLater()

@@ -239,6 +239,9 @@ class AIMDResult(_Payload):
     # 可选：PBC 展开诊断（见 comppost_core.pbc.unwrap_trajectory）
     unwrap_diagnostics: Any = None
 
+    # 可选：拟合窗口 / 局部导数 / R² 扫描 / 分块误差（见 AIMDtools.physics）
+    fit_diagnostics: Any = None
+
 
 #: 工具标识 -> 结果类型
 RESULT_TYPES = {
