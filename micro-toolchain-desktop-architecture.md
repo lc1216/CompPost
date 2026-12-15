@@ -21,11 +21,13 @@ Strict zero-coupling was creating pure duplication: `parseXYZSteps` / `parseCELL
 | `worker.py` | `ComputeWorker` base class: `result` / `error` / `progress` signals, `stop()`, `publish_result()` contract check | any scientific computation |
 | `results.py` | Result-payload dataclasses + field contracts (`validate_result`) | physics |
 | `io.py` | Generic trajectory/lattice parsers: `parse_xyz_steps`, `parse_cell_steps`, `parse_out_steps` | physics, tool-specific structure formats |
+| `pbc.py` | Periodic-boundary helpers: triclinic-safe nearest image (`minimum_image_fractional`) and adjacent-frame trajectory unwrapping (`unwrap_trajectory`) | physics analyses |
 | `report.py` | PDF report assembly (figure collection + metrics tables) | physics |
 
 Rules:
 
 - Domain **physics kernels** stay per-tool. Tool-specific structure parsers stay in the tool's `utils.py`; only generic trajectory/lattice parsing lives in `comppost_core.io`.
+- **PBC unwrapping** must go through `comppost_core.pbc.unwrap_trajectory` — never apply the minimum image to arbitrary (non-adjacent) frames. The helper searches the shortest Cartesian image for triclinic cells and reports steps close to half a box; it cannot detect true jumps larger than half a cell, so trajectory output must be dense enough.
 - Never name a worker's completion signal `finished` — it shadows `QThread.finished`. Subclass `ComputeWorker` and emit via `publish_result()` so the declared `result_contract` is enforced.
 - Every tool's `main.py` already injects the repo root into `sys.path`, so `from comppost_core...` works in both standalone and aggregated contexts.
 

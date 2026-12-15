@@ -13,6 +13,7 @@ import matplotlib.pyplot as plt
 
 from AIMDtools.utils import AIMDParser
 from AIMDtools.physics import number_density, nernst_einstein_sigma
+from comppost_core.pbc import format_ambiguity_warning, unwrap_trajectory
 from AIMDtools.dialogs import ExportDialog, SuperposeSetupDialog, OverlapFixDialog
 from AIMDtools.worker import AIMDCalcWorker
 from AIMDtools.plots import AIMDPlotter, HAS_SCIPY
@@ -366,6 +367,10 @@ class AIMDMainWidget(QWidget):
         self.plot_data['endFrame'] = end_val
         self.plot_data['Temp_K'] = self.spin_T.value()
 
+        unwrap_warning = format_ambiguity_warning(result.get('unwrap_diagnostics'))
+        if unwrap_warning:
+            QMessageBox.warning(self, "PBC Warning", unwrap_warning)
+
         self.metric_edits['D_total (cm²/s):'].setText(f"{result['D_tot']:.2e}")
         self.metric_edits['Collective D_σ (cm²/s):'].setText(f"{result['D_sigma']:.2e}")
         self.metric_edits['Haven Ratio (H_R):'].setText(f"{result['Haven_Ratio']:.3f}")
@@ -597,18 +602,17 @@ class AIMDMainWidget(QWidget):
         if not sel_rel_idx: return
             
         active_target_indices = target_indices[sel_rel_idx]; numFrames = ef - sf
-        unwrappedCartAll = np.zeros((numFrames, N_total, 3)); prevFracAll = np.zeros((N_total, 3))
-        
+        rawCartFrames = np.zeros((numFrames, N_total, 3))
         for i_f, f in enumerate(range(sf, ef)):
-            L = self.cell_data[idxCELL[f]]; invL = np.linalg.inv(L); hLine = self.xyz_headers[idxXYZ[f]] - 1; currCartAll = np.zeros((N_total, 3))
+            hLine = self.xyz_headers[idxXYZ[f]] - 1
             for i in range(N_total):
                 pts = self.raw_xyz[hLine + 1 + i].strip().split()
-                if len(pts) >= 4: currCartAll[i, :] = [float(pts[1]), float(pts[2]), float(pts[3])]
-            currFracAll = currCartAll @ invL
-            if i_f == 0: unwrappedFracAll = currFracAll
-            else:
-                deltaF = currFracAll - prevFracAll; deltaF = deltaF - np.round(deltaF); unwrappedFracAll = prevFracAll + deltaF
-            prevFracAll = unwrappedFracAll; unwrappedCartAll[i_f, :, :] = unwrappedFracAll @ L
+                if len(pts) >= 4: rawCartFrames[i_f, i, :] = [float(pts[1]), float(pts[2]), float(pts[3])]
+        unwrappedCartAll, unwrap_diag = unwrap_trajectory(
+            rawCartFrames, self.cell_data, [idxCELL[f] for f in range(sf, ef)])
+        unwrap_warning = format_ambiguity_warning(unwrap_diag)
+        if unwrap_warning:
+            QMessageBox.warning(self, "PBC Warning", unwrap_warning)
 
         if "Framework" in self.cb_com.currentText() and len(fw_indices) > 0:
             com_fw = np.mean(unwrappedCartAll[:, fw_indices, :], axis=1, keepdims=True); unwrappedCartAll -= (com_fw - com_fw[0:1, :, :])
@@ -658,18 +662,18 @@ class AIMDMainWidget(QWidget):
         
         hLine1 = self.xyz_headers[idxXYZ[0]] - 1; N_total = int(self.raw_xyz[hLine1 - 1].strip()); base_cell = self.cell_data[idxCELL[sf]]
         elements = [self.raw_xyz[hLine1 + 1 + i].strip().split()[0] for i in range(N_total) if len(self.raw_xyz[hLine1 + 1 + i].strip().split()) >= 4]
-        numFrames = ef - sf; unwrappedCartAll = np.zeros((numFrames, N_total, 3)); prevFracAll = np.zeros((N_total, 3))
-        
+        numFrames = ef - sf
+        rawCartFrames = np.zeros((numFrames, N_total, 3))
         for i_f, f in enumerate(range(sf, ef)):
-            L = self.cell_data[idxCELL[f]]; invL = np.linalg.inv(L); hLine = self.xyz_headers[idxXYZ[f]] - 1; currCartAll = np.zeros((N_total, 3))
+            hLine = self.xyz_headers[idxXYZ[f]] - 1
             for i in range(N_total):
                 pts = self.raw_xyz[hLine + 1 + i].strip().split()
-                if len(pts) >= 4: currCartAll[i, :] = [float(pts[1]), float(pts[2]), float(pts[3])]
-            currFracAll = currCartAll @ invL
-            if i_f == 0: unwrappedFracAll = currFracAll
-            else:
-                deltaF = currFracAll - prevFracAll; deltaF = deltaF - np.round(deltaF); unwrappedFracAll = prevFracAll + deltaF
-            prevFracAll = unwrappedFracAll; unwrappedCartAll[i_f, :, :] = unwrappedFracAll @ L
+                if len(pts) >= 4: rawCartFrames[i_f, i, :] = [float(pts[1]), float(pts[2]), float(pts[3])]
+        unwrappedCartAll, unwrap_diag = unwrap_trajectory(
+            rawCartFrames, self.cell_data, [idxCELL[f] for f in range(sf, ef)])
+        unwrap_warning = format_ambiguity_warning(unwrap_diag)
+        if unwrap_warning:
+            QMessageBox.warning(self, "PBC Warning", unwrap_warning)
 
         fw_indices = [i for i, el in enumerate(elements) if el != targetElem]
         if "Framework" in self.cb_com.currentText() and len(fw_indices) > 0:

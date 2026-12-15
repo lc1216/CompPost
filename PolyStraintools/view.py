@@ -14,6 +14,7 @@ from matplotlib.figure import Figure
 from PolyStraintools.utils import PolyStrainParser
 from PolyStraintools.worker import PolyStrainWorker
 from PolyStraintools.plots import PolyStrainPlotter
+from comppost_core.pbc import format_ambiguity_warning
 
 class PolyStrainMainWidget(QWidget):
     def __init__(self, parent_widget=None):
@@ -271,6 +272,9 @@ class PolyStrainMainWidget(QWidget):
                 self.table_sites.item(s, c).setTextAlignment(Qt.AlignmentFlag.AlignCenter)
 
         self.refresh_plots()
+        unwrap_warning = format_ambiguity_warning(res.get('unwrap_diagnostics'))
+        if unwrap_warning:
+            QMessageBox.warning(self, "PBC Warning", unwrap_warning)
         QMessageBox.information(self, "Success", f"Dynamic polyhedral tracking completed for {N_sites} {elem} sites!")
 
     def on_view_mode_changed(self):

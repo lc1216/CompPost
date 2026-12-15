@@ -121,6 +121,9 @@ class PolyStrainResult(_Payload):
     ligandElem: str
     targetIndices: Any
 
+    # 可选：PBC 展开诊断（见 comppost_core.pbc.unwrap_trajectory）
+    unwrap_diagnostics: Any = None
+
 
 @dataclass(frozen=True)
 class AIMDResult(_Payload):
@@ -232,6 +235,9 @@ class AIMDResult(_Payload):
     tamsd_full_b: Any = None
     tamsd_full_c: Any = None
     tamsd_full_col: Any = None
+
+    # 可选：PBC 展开诊断（见 comppost_core.pbc.unwrap_trajectory）
+    unwrap_diagnostics: Any = None
 
 
 #: 工具标识 -> 结果类型

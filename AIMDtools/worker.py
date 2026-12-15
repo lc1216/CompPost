@@ -1,6 +1,7 @@
 import numpy as np
 from scipy.spatial.distance import cdist
 
+from comppost_core.pbc import format_ambiguity_warning, unwrap_trajectory
 from comppost_core.worker import ComputeWorker
 from AIMDtools.physics import (
     relative_displacement,
@@ -59,25 +60,13 @@ class AIMDCalcWorker(ComputeWorker):
                     if len(pts) >= 4:
                         rawCartAll[f, i, :] = [float(pts[1]), float(pts[2]), float(pts[3])]
 
-            # 周期性边界还原展开
-            unwrappedCartAll = np.zeros_like(rawCartAll)
-            prevRawFrac = np.zeros((N_total, 3))
-
-            for f in range(numFrames):
-                L = self.p['cell_data'][self.p['idxCELL'][f]]
-                invL = np.linalg.inv(L)
-                currFrac = rawCartAll[f] @ invL
-
-                if f == 0:
-                    unwrappedFrac = currFrac.copy()
-                    unwrappedCartAll[0] = rawCartAll[0].copy()
-                else:
-                    deltaF = currFrac - prevRawFrac
-                    deltaF = deltaF - np.round(deltaF)
-                    unwrappedFrac = unwrappedFrac + deltaF
-                    unwrappedCartAll[f] = unwrappedFrac @ L
-                    
-                prevRawFrac = currFrac.copy()
+            # 周期性边界还原展开（相邻帧最近像 + 累积；倾斜晶胞按笛卡尔最短像）
+            unwrappedCartAll, unwrap_diag = unwrap_trajectory(
+                rawCartAll, self.p['cell_data'], self.p['idxCELL']
+            )
+            unwrap_warning = format_ambiguity_warning(unwrap_diag)
+            if unwrap_warning:
+                self.progress.emit("⚠️ " + unwrap_warning)
 
             # 质心漂移校正 (COM Fix)
             self.progress.emit("🔄 正在执行质心漂移校正 (COM Fix)...")
@@ -471,6 +460,7 @@ class AIMDCalcWorker(ComputeWorker):
                 'fit_msd_tot': fit_msd_tot, 'fit_msd_a': fit_msd_a, 'fit_msd_b': fit_msd_b, 'fit_msd_c': fit_msd_c,
                 'fit_msd_col': fit_msd_col,
                 'msd_mode': msd_mode,
+                'unwrap_diagnostics': unwrap_diag,
                 'tamsd_time': tamsd_time, 'tamsd_total': tamsd_tot,
                 'tamsd_a': tamsd_a, 'tamsd_b': tamsd_b, 'tamsd_c': tamsd_c,
                 'tamsd_col': tamsd_col,

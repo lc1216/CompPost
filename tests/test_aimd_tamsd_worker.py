@@ -59,3 +59,38 @@ def test_worker_single_mode_has_no_tamsd(qapp):
     assert out["msd_mode"] == "single"
     assert out["tamsd_time"] is None
     assert out["tamsd_full_time"] is None
+
+
+def test_worker_warns_when_step_near_half_box(qapp):
+    """相邻帧位移接近半盒时，worker 应在进度信号里给出 PBC 警告。"""
+    from comppost_core.io import parse_xyz_steps
+
+    n_frames = 4
+    lines = []
+    for f in range(n_frames):
+        lines.append("2")
+        lines.append(f"i = {f}")
+        lines.append(f"Ti {4.8 * f:.4f} 0.0 0.0")
+        lines.append("O 0.0 5.0 5.0")
+    headers, _ = parse_xyz_steps(lines)
+    params = dict(
+        raw_xyz=lines, xyz_headers=headers, idxXYZ=np.arange(n_frames),
+        cell_data=[np.eye(3) * 10.0 for _ in range(n_frames)], idxCELL=np.arange(n_frames),
+        hasOut=False, alignedEnergies=[], targetElem="Ti", anionChoice="O",
+        r_cut=3.0, dt_fs=10.0, Temp_K=600.0, startFrame=1, endFrame=n_frames,
+        comMode="None", originAtStart=False, msdMode="single",
+    )
+
+    from AIMDtools.worker import AIMDCalcWorker
+
+    w = AIMDCalcWorker(params)
+    msgs, errors, result = [], [], {}
+    w.progress.connect(msgs.append)
+    w.error.connect(errors.append)
+    w.result.connect(lambda payload: result.update(payload))
+    w.run()
+
+    assert not errors, errors
+    assert result["msd_mode"] == "single"
+    assert any("半盒" in msg for msg in msgs), msgs
+    assert result["unwrap_diagnostics"]["n_ambiguous"] >= 1

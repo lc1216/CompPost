@@ -1,5 +1,6 @@
 import numpy as np
 
+from comppost_core.pbc import format_ambiguity_warning, unwrap_trajectory
 from comppost_core.worker import ComputeWorker
 
 try:
@@ -8,53 +9,16 @@ try:
 except ImportError:
     HAS_HULL = False
 
+
 def unwrap_trajectory_cartesian(raw_cart_all, cell_data, idx_cell):
-    """把周期性轨迹还原为连续（展开）的笛卡尔坐标。
+    """兼容旧接口：返回展开后的连续笛卡尔坐标。
 
-    逐帧取相邻两帧位移的**最小像**，并累加到上一帧的**展开**坐标上，从而在
-    粒子跨越周期边界时保持轨迹连续。
-
-    关键点：累加基准必须是上一帧的展开坐标 ``unwrapped_frac``，而不是上一帧的
-    原始（已回卷）坐标 ``prev_raw_frac``。若用后者，粒子跨过边界后展开历史会被
-    丢弃，位移与体积分析随之失真。
-
-    Parameters
-    ----------
-    raw_cart_all : (n_frames, n_atoms, 3) array
-        逐帧原始笛卡尔坐标（可含越界值）。
-    cell_data : sequence of (3, 3) array
-        所有出现过的晶格矩阵。
-    idx_cell : sequence of int
-        每帧对应的 ``cell_data`` 下标。
-
-    Returns
-    -------
-    (n_frames, n_atoms, 3) ndarray
-        展开后的连续笛卡尔坐标。
+    实现统一在 :func:`comppost_core.pbc.unwrap_trajectory`（相邻帧最近像 +
+    累积，倾斜晶胞下按笛卡尔最短像搜索）。需要“接近半盒”诊断的调用方请
+    直接使用该函数。
     """
-    raw_cart_all = np.asarray(raw_cart_all, dtype=float)
-    n_frames = raw_cart_all.shape[0]
-    unwrapped_cart = np.zeros_like(raw_cart_all)
-    prev_raw_frac = None
-    unwrapped_frac = None
-
-    for f in range(n_frames):
-        L = np.asarray(cell_data[idx_cell[f]], dtype=float)
-        inv_l = np.linalg.inv(L)
-        curr_frac = raw_cart_all[f] @ inv_l
-
-        if f == 0:
-            unwrapped_frac = curr_frac.copy()
-            unwrapped_cart[0] = raw_cart_all[0].copy()
-        else:
-            delta_f = curr_frac - prev_raw_frac
-            delta_f -= np.round(delta_f)
-            unwrapped_frac = unwrapped_frac + delta_f
-            unwrapped_cart[f] = unwrapped_frac @ L
-
-        prev_raw_frac = curr_frac.copy()
-
-    return unwrapped_cart
+    unwrapped, _diagnostics = unwrap_trajectory(raw_cart_all, cell_data, idx_cell)
+    return unwrapped
 
 
 class PolyStrainWorker(ComputeWorker):
@@ -99,10 +63,13 @@ class PolyStrainWorker(ComputeWorker):
                     if len(pts) >= 4:
                         rawCartAll[f, i, :] = [float(pts[1]), float(pts[2]), float(pts[3])]
 
-            # 周期性边界还原展开（逻辑见模块级 unwrap_trajectory_cartesian，便于单元测试）
-            unwrappedCartAll = unwrap_trajectory_cartesian(
+            # 周期性边界还原展开（相邻帧最近像 + 累积，见 comppost_core.pbc）
+            unwrappedCartAll, unwrap_diag = unwrap_trajectory(
                 rawCartAll, self.p['cell_data'], self.p['idxCELL']
             )
+            unwrap_warning = format_ambiguity_warning(unwrap_diag)
+            if unwrap_warning:
+                self.progress.emit("⚠️ " + unwrap_warning)
 
             self.progress.emit("📦 Solving instantaneous convex hulls and strain tensors...")
             time_ps = np.arange(numFrames) * dt_ps
@@ -216,7 +183,8 @@ class PolyStrainWorker(ComputeWorker):
                 'breathing_fft': v_fft,
                 'targetElem': target_elem,
                 'ligandElem': ligand_filter,
-                'targetIndices': targetIndices
+                'targetIndices': targetIndices,
+                'unwrap_diagnostics': unwrap_diag,
             }
             self.progress.emit("✅ Dynamic polyhedral analysis complete!")
             self.publish_result(result)
