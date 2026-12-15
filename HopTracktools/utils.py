@@ -1,75 +1,18 @@
-import re
-import numpy as np
+"""跳跃分析轨迹解析入口（底层实现统一在 :mod:`comppost_core.io`）。"""
+from comppost_core.io import parse_cell_steps, parse_out_steps, parse_xyz_steps
+
 
 class HopTrackParser:
     """跳跃分析轨迹专用底层解析工具"""
 
     @staticmethod
     def parseXYZSteps(lines):
-        """解析 XYZ 轨迹帧注释与步数"""
-        headers, steps = [], []
-        i, n_lines, step_counter = 0, len(lines), 0
-        while i < n_lines:
-            line = lines[i].strip()
-            if not line:
-                i += 1
-                continue
-            if line.isdigit():
-                num_atoms = int(line)
-                comment_idx = i + 1
-                if comment_idx < n_lines:
-                    comment_line = lines[comment_idx].strip()
-                    match = re.search(r'(?:i|step|frame)\s*[:=]?\s*(\d+)', comment_line, re.IGNORECASE)
-                    step_val = int(match.group(1)) if match else step_counter
-                    headers.append(comment_idx + 1)
-                    steps.append(step_val)
-                    step_counter += 1
-                    i = comment_idx + 1 + num_atoms
-                    continue
-            i += 1
-        return headers, steps
+        return parse_xyz_steps(lines)
 
     @staticmethod
     def parseCELLSteps(lines):
-        """解析 .cell 晶格文件"""
-        steps, cell_data = [], []
-        for line in lines:
-            line_str = line.strip()
-            if not line_str or line_str.startswith('#'):
-                continue
-            parts = line_str.split()
-            if len(parts) >= 11:
-                try:
-                    step = int(float(parts[0]))
-                    ax, ay, az = float(parts[2]), float(parts[3]), float(parts[4])
-                    bx, by, bz = float(parts[5]), float(parts[6]), float(parts[7])
-                    cx, cy, cz = float(parts[8]), float(parts[9]), float(parts[10])
-                    steps.append(step)
-                    cell_data.append(np.array([[ax, ay, az], [bx, by, bz], [cx, cy, cz]], dtype=np.float64))
-                except ValueError:
-                    continue
-        return steps, cell_data
+        return parse_cell_steps(lines)
 
     @staticmethod
     def parseOUTSteps(lines):
-        """从 CP2K .out 中抓取晶格向量"""
-        steps, cell_data = [], []
-        curr_step = None
-        for i, line in enumerate(lines):
-            line_str = line.strip()
-            if 'Step number' in line_str and ('MD|' in line_str or 'OPT|' in line_str):
-                try:
-                    curr_step = int(line_str.split()[-1])
-                except ValueError:
-                    pass
-            elif 'CELL| Vector a [Angstrom]:' in line_str and curr_step is not None:
-                try:
-                    va = [float(x) for x in lines[i].split()[-3:]]
-                    vb = [float(x) for x in lines[i+1].split()[-3:]]
-                    vc = [float(x) for x in lines[i+2].split()[-3:]]
-                    steps.append(curr_step)
-                    cell_data.append(np.array([va, vb, vc], dtype=np.float64))
-                    curr_step = None
-                except Exception:
-                    pass
-        return steps, cell_data
+        return parse_out_steps(lines)

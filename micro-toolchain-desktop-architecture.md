@@ -7,24 +7,26 @@ This skill guides the design, decoupling, and refactoring of scientific Python d
 1. **Zero-Coupling Sub-Tools (domain layer)**: Every tool folder (e.g. `AIMDtools`, `Trajtools`) owns its **domain** logic: file parsers, physics kernels, plotting engines, UI view and standalone launcher (`main.py`). Never inline domain parsers into a shared package — see the "Shared Kernel" section below for the one sanctioned exception.
 2. **Dual-Context Path Safety**: The `main.py` entry point inside every tool subfolder must resolve and inject the parent root directory into `sys.path` before local package imports. This guarantees direct execution from any directory without `ModuleNotFoundError`.
 3. **Widget Contract Interface**: The primary UI class in `view.py` inherits from `QWidget` and takes `parent_widget=None` as its argument. This enables seamless embedding as a tab or stack page in the master application.
-4. **Data Parser Inward Migration**: Do not maintain a shared monolithic utility like `cv_utils.py`. Migrate and inline only the necessary format parsing routines directly into each tool's `utils.py` or `core.py`.
+4. **Data Parser Migration (shared format layer)**: Generic trajectory/lattice formats (XYZ / `.cell` / CP2K `.out`) are parsed by the single shared implementation in `comppost_core.io`; tools keep a thin `*Parser` delegation class in their `utils.py` so existing call sites stay unchanged. Tool‑specific structure parsers (e.g. POSCAR/CIF) stay inside the tool.
 5. **Decoupled Styling & Persistence**: Manage visual themes and preferences via a dedicated settings tool that persists configuration to disk (e.g. JSON in user home) and synchronizes both Qt stylesheets and Matplotlib runtime parameters.
 
 ## Shared Kernel (`comppost_core`) — sanctioned exception
 
-Strict zero-coupling was creating pure duplication: `parseXYZSteps` / `parseCELLSteps` / `parseOUTSteps` were copied near-verbatim across `AIMDtools`, `PolyStraintools` and `HopTracktools`, and four workers each re-declared the same Qt signal block — three of them accidentally shadowing `QThread.finished`.
+Strict zero-coupling was creating pure duplication: `parseXYZSteps` / `parseCELLSteps` / `parseOUTSteps` were copied near-verbatim across `AIMDtools`, `PolyStraintools`, `HopTracktools` and `Trajtools` (12 function definitions), and four workers each re-declared the same Qt signal block — three of them accidentally shadowing `QThread.finished`.
 
 **Decision (hybrid):** a single shared package, `comppost_core`, holds **infrastructure only**:
 
 | Module | Contents | Not allowed here |
 | --- | --- | --- |
-| `worker.py` | `ComputeWorker` base class: `result` / `error` / `progress` signals, `stop()` | any scientific computation |
-| `results.py` | Result-payload dataclasses + field contracts (`validate_result`) | parsers, physics |
+| `worker.py` | `ComputeWorker` base class: `result` / `error` / `progress` signals, `stop()`, `publish_result()` contract check | any scientific computation |
+| `results.py` | Result-payload dataclasses + field contracts (`validate_result`) | physics |
+| `io.py` | Generic trajectory/lattice parsers: `parse_xyz_steps`, `parse_cell_steps`, `parse_out_steps` | physics, tool-specific structure formats |
+| `report.py` | PDF report assembly (figure collection + metrics tables) | physics |
 
 Rules:
 
-- Domain parsers and physics kernels **stay** per-tool. Do not move them into `comppost_core`.
-- Never name a worker's completion signal `finished` — it shadows `QThread.finished`. Subclass `ComputeWorker` and emit `result`.
+- Domain **physics kernels** stay per-tool. Tool-specific structure parsers stay in the tool's `utils.py`; only generic trajectory/lattice parsing lives in `comppost_core.io`.
+- Never name a worker's completion signal `finished` — it shadows `QThread.finished`. Subclass `ComputeWorker` and emit via `publish_result()` so the declared `result_contract` is enforced.
 - Every tool's `main.py` already injects the repo root into `sys.path`, so `from comppost_core...` works in both standalone and aggregated contexts.
 
 ## Scientific Plotting Typography & Symbols

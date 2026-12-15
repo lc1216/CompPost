@@ -53,6 +53,33 @@ def test_analysis_functions_are_importable_without_qt():
         assert hasattr(analysis, name), name
 
 
+def test_tool_utils_do_not_reimplement_parsers():
+    """各工具的 parseXYZSteps / parseCELLSteps / parseOUTSteps 必须只是委托。
+
+    一旦有人在 ``utils.py`` 里重新写出实现，这里会失败——共享解析器只允许有
+    一份（``comppost_core.io``）。
+    """
+    names = {"parseXYZSteps", "parseCELLSteps", "parseOUTSteps"}
+    offenders = []
+    for py in ROOT.rglob("utils.py"):
+        if "__pycache__" in py.parts:
+            continue
+        tree = ast.parse(py.read_text(encoding="utf-8"))
+        for cls in [n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)]:
+            for fn in [n for n in cls.body if isinstance(n, ast.FunctionDef)]:
+                if fn.name not in names:
+                    continue
+                body = [
+                    n for n in fn.body
+                    if not (isinstance(n, ast.Expr)
+                            and isinstance(n.value, ast.Constant)
+                            and isinstance(n.value.value, str))
+                ]
+                if not (len(body) == 1 and isinstance(body[0], ast.Return)):
+                    offenders.append(f"{py.name}:{cls.name}.{fn.name}")
+    assert not offenders, offenders
+
+
 def test_importing_analysis_does_not_pull_in_qt():
     """在全新解释器中导入 analysis 不得加载 PyQt6（验证包初始化是惰性的）。"""
     import subprocess
