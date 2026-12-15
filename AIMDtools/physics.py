@@ -150,3 +150,78 @@ def relative_displacement(coords, origin_index=0):
     if not 0 <= idx < arr.shape[0]:
         raise ValueError(f"origin_index={idx} 超出帧范围 0..{arr.shape[0] - 1}")
     return arr - arr[idx:idx + 1]
+
+
+def tamsd_tensor(coords):
+    """时间平均（多时间原点）位移相关张量，亦称 TAMSD 张量。
+
+    与单原点 MSD 不同，这里对**所有可能的时间起点**求平均：
+
+    .. math::
+
+        T_{ab}(\\tau) = \\frac{1}{(N-\\tau)M}\\sum_{i=1}^{M}\\sum_{t=0}^{N-1-\\tau}
+        \\Delta r_{i,a}(t,\\tau)\\,\\Delta r_{i,b}(t,\\tau)
+
+    其中 ``Δr_i(t, τ) = r_i(t+τ) - r_i(t)``。总 MSD(τ) = T_xx + T_yy + T_zz。
+
+    Parameters
+    ----------
+    coords : (N, M, 3) ndarray
+        已做周期展开的笛卡尔坐标（N 帧，M 个原子）。
+
+    Returns
+    -------
+    (N, 3, 3) ndarray
+        第 τ 个元素为滞后 τ 帧的相关张量；T(0) = 0。
+
+    Notes
+    -----
+    用 FFT 计算互相关，复杂度 O(M·N log N)，避免 O(M·N²) 的逐滞后循环。
+    """
+    arr = np.asarray(coords, dtype=float)
+    if arr.ndim != 3 or arr.shape[2] != 3:
+        raise ValueError("coords 需为 (n_frames, n_atoms, 3)")
+    n_frames, n_atoms = arr.shape[0], arr.shape[1]
+    if n_frames <= 1 or n_atoms == 0:
+        return np.zeros((n_frames, 3, 3))
+
+    # S_ab(t) = Σ_i r_i,a(t) r_i,b(t)
+    S = np.einsum('tma,tmb->tab', arr, arr)                     # (N, 3, 3)
+    csum = np.concatenate([np.zeros((1, 3, 3)), np.cumsum(S, axis=0)], axis=0)
+
+    tau = np.arange(n_frames)
+    A = csum[n_frames] - csum[tau]                              # Σ_{t=τ}^{N-1} S(t)
+    B = csum[n_frames - tau]                                    # Σ_{t=0}^{N-1-τ} S(t)
+
+    # 互相关 C_ab(τ) = Σ_i Σ_t r_i,a(t+τ) r_i,b(t)
+    nfft = 1 << int(np.ceil(np.log2(max(2, 2 * n_frames - 1))))
+    P = np.zeros((3, 3, nfft), dtype=complex)
+    for i in range(n_atoms):
+        F = np.fft.fft(arr[:, i, :], n=nfft, axis=0)            # (nfft, 3)
+        for a in range(3):
+            for b in range(a, 3):
+                P[a, b] += F[:, a] * np.conj(F[:, b])
+    for a in range(3):
+        for b in range(a):
+            P[a, b] = np.conj(P[b, a])
+
+    C = np.zeros((n_frames, 3, 3))
+    C_rev = np.zeros((n_frames, 3, 3))
+    for a in range(3):
+        for b in range(3):
+            corr = np.fft.ifft(P[a, b]).real
+            C[:, a, b] = corr[:n_frames]
+            C_rev[0, a, b] = corr[0]
+            if n_frames > 1:
+                C_rev[1:, a, b] = corr[nfft - 1: nfft - n_frames: -1]
+
+    denom = (n_frames - tau).astype(float) * n_atoms
+    T = (A + B - C - C_rev) / denom[:, None, None]
+    T[0] = 0.0
+    return T
+
+
+def tamsd_total(coords):
+    """总的时间平均 MSD(τ) = tr[TAMSD 张量]，形状 ``(N,)``。"""
+    T = tamsd_tensor(coords)
+    return T[:, 0, 0] + T[:, 1, 1] + T[:, 2, 2]

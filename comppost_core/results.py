@@ -213,6 +213,20 @@ class AIMDResult(_Payload):
     energies_full: Any = None
     energies_trunc: Any = None
 
+    # 可选字段（msd_mode == "tamsd" 时存在）
+    msd_mode: Any = None
+    tamsd_time: Any = None
+    tamsd_total: Any = None
+    tamsd_a: Any = None
+    tamsd_b: Any = None
+    tamsd_c: Any = None
+    tamsd_col: Any = None
+    tamsd_fit_tot: Any = None
+    tamsd_fit_a: Any = None
+    tamsd_fit_b: Any = None
+    tamsd_fit_c: Any = None
+    tamsd_fit_col: Any = None
+
 
 #: 工具标识 -> 结果类型
 RESULT_TYPES = {

@@ -127,6 +127,15 @@ class AIMDMainWidget(QWidget):
         self.cb_com.addItems(['None', 'Fix Framework Drift', 'Fix All Atoms Drift'])
         self.cb_com.setCurrentText('Fix Framework Drift')
         lay_p.addWidget(QLabel("COM Drift Fix:"), 8, 0); lay_p.addWidget(self.cb_com, 8, 1)
+
+        lay_p.addWidget(QLabel("MSD Mode:"), 9, 0)
+        self.cb_msd = QComboBox()
+        self.cb_msd.addItems(['Single-origin', 'Time-averaged (TAMSD)'])
+        self.cb_msd.setToolTip(
+            "Single-origin: 只以参考帧为起点（经典单时间原点 MSD）。\n"
+            "Time-averaged (TAMSD): 对所有时间起点求平均，曲线更平滑、统计更稳健。\n"
+            "TAMSD 使用 Start Frame ~ End 的分析窗口。")
+        lay_p.addWidget(self.cb_msd, 9, 1)
         lay_left.addWidget(gb_params)
 
         gb_artifact = QGroupBox("3. Superimposed Channel Artifact")
@@ -332,7 +341,8 @@ class AIMDMainWidget(QWidget):
             'r_cut': self.spin_rcut.value(),
             'dt_fs': self.spin_dt.value(), 'Temp_K': self.spin_T.value(),
             'startFrame': self.spin_start.value(), 'endFrame': endFrame, 'comMode': self.cb_com.currentText(),
-            'originAtStart': self.chk_origin.isChecked()
+            'originAtStart': self.chk_origin.isChecked(),
+            'msdMode': 'tamsd' if self.cb_msd.currentIndex() == 1 else 'single'
         }
         self.btn_calc.setEnabled(False); self.worker = AIMDCalcWorker(params)
         self.worker.setParent(self)  # 由本控件管理 worker，避免运行中关窗导致悬空线程对象
@@ -390,20 +400,32 @@ class AIMDMainWidget(QWidget):
 
         self.ax_top.clear()
         elem_name = self.cb_elem.currentText()
-        t_full = result['time_ps_full']; t_trunc = result['time_ps_trunc']
-        self.ax_top.plot(t_full, result['msd_full'], color='#111827', lw=1.8, label='Total MSD')
-        self.ax_top.plot(t_full, result['msd_a_full'], color='#e11d48', lw=1.2, alpha=0.9, label=f'{elem_name}-a axis')
-        self.ax_top.plot(t_full, result['msd_b_full'], color='#ca8a04', lw=1.2, alpha=0.9, label=f'{elem_name}-b axis')
-        self.ax_top.plot(t_full, result['msd_c_full'], color='#2563eb', lw=1.2, alpha=0.9, label=f'{elem_name}-c axis')
-        
-        if len(t_trunc) > 2:
-            self.ax_top.plot(t_trunc, result['fit_msd_tot'], color='#111827', ls='--', lw=1.4, label='Fit Total')
-            self.ax_top.plot(t_trunc, result['fit_msd_a'], color='#e11d48', ls='--', lw=1.2, label='Fit a')
-            self.ax_top.plot(t_trunc, result['fit_msd_b'], color='#ca8a04', ls='--', lw=1.2, label='Fit b')
-            self.ax_top.plot(t_trunc, result['fit_msd_c'], color='#2563eb', ls='--', lw=1.2, label='Fit c')
-            
-        self.ax_top.set_title("Mean Square Displacement (MSD) & Crystal Axis Components")
-        self.ax_top.set_xlabel("Time (ps)"); self.ax_top.set_ylabel("MSD (Å²)")
+        if result.get('msd_mode') == 'tamsd' and result.get('tamsd_time') is not None:
+            t_lag = result['tamsd_time']
+            self.ax_top.plot(t_lag, result['tamsd_total'], color='#111827', lw=1.8, label='Total TAMSD')
+            self.ax_top.plot(t_lag, result['tamsd_a'], color='#e11d48', lw=1.2, alpha=0.9, label=f'{elem_name}-a axis')
+            self.ax_top.plot(t_lag, result['tamsd_b'], color='#ca8a04', lw=1.2, alpha=0.9, label=f'{elem_name}-b axis')
+            self.ax_top.plot(t_lag, result['tamsd_c'], color='#2563eb', lw=1.2, alpha=0.9, label=f'{elem_name}-c axis')
+            self.ax_top.plot(t_lag, result['tamsd_fit_tot'], color='#111827', ls='--', lw=1.4, label='Fit Total')
+            self.ax_top.plot(t_lag, result['tamsd_fit_a'], color='#e11d48', ls='--', lw=1.2, label='Fit a')
+            self.ax_top.plot(t_lag, result['tamsd_fit_b'], color='#ca8a04', ls='--', lw=1.2, label='Fit b')
+            self.ax_top.plot(t_lag, result['tamsd_fit_c'], color='#2563eb', ls='--', lw=1.2, label='Fit c')
+            self.ax_top.set_title("Time-Averaged MSD (TAMSD) & Crystal Axis Components")
+            self.ax_top.set_xlabel("Lag Time Δt (ps)")
+        else:
+            t_full = result['time_ps_full']; t_trunc = result['time_ps_trunc']
+            self.ax_top.plot(t_full, result['msd_full'], color='#111827', lw=1.8, label='Total MSD')
+            self.ax_top.plot(t_full, result['msd_a_full'], color='#e11d48', lw=1.2, alpha=0.9, label=f'{elem_name}-a axis')
+            self.ax_top.plot(t_full, result['msd_b_full'], color='#ca8a04', lw=1.2, alpha=0.9, label=f'{elem_name}-b axis')
+            self.ax_top.plot(t_full, result['msd_c_full'], color='#2563eb', lw=1.2, alpha=0.9, label=f'{elem_name}-c axis')
+            if len(t_trunc) > 2:
+                self.ax_top.plot(t_trunc, result['fit_msd_tot'], color='#111827', ls='--', lw=1.4, label='Fit Total')
+                self.ax_top.plot(t_trunc, result['fit_msd_a'], color='#e11d48', ls='--', lw=1.2, label='Fit a')
+                self.ax_top.plot(t_trunc, result['fit_msd_b'], color='#ca8a04', ls='--', lw=1.2, label='Fit b')
+                self.ax_top.plot(t_trunc, result['fit_msd_c'], color='#2563eb', ls='--', lw=1.2, label='Fit c')
+            self.ax_top.set_title("Mean Square Displacement (MSD) & Crystal Axis Components")
+            self.ax_top.set_xlabel("Time (ps)")
+        self.ax_top.set_ylabel("MSD (Å²)")
         self.ax_top.legend(loc='upper left', ncol=2, fontsize=7.5); self.ax_top.grid(True, linestyle='--', alpha=0.5)
         self.fig_top.tight_layout(); self.canvas_top.draw()
         self.switch_plot('Full RMSD')
@@ -444,7 +466,10 @@ class AIMDMainWidget(QWidget):
             else:
                 ax.text(0.5, 0.5, "No framework anion specified or detected.", ha='center', va='center')
         elif 'Collective vs Tracer' in mode or 'Haven' in mode:
-            AIMDPlotter.plot_haven_comparison(fig, ax, pd['time_ps_trunc'], pd['msd_trunc'], pd['msd_col_trunc'], pd['fit_msd_tot'], pd['fit_msd_col'], pd.get('Haven_Ratio', 1.0), elem_name)
+            if pd.get('msd_mode') == 'tamsd' and pd.get('tamsd_time') is not None:
+                AIMDPlotter.plot_haven_comparison(fig, ax, pd['tamsd_time'], pd['tamsd_total'], pd['tamsd_col'], pd['tamsd_fit_tot'], pd['tamsd_fit_col'], pd.get('Haven_Ratio', 1.0), elem_name)
+            else:
+                AIMDPlotter.plot_haven_comparison(fig, ax, pd['time_ps_trunc'], pd['msd_trunc'], pd['msd_col_trunc'], pd['fit_msd_tot'], pd['fit_msd_col'], pd.get('Haven_Ratio', 1.0), elem_name)
         elif 'Velocity Autocorrelation' in mode or 'VACF' in mode:
             AIMDPlotter.plot_vacf(fig, ax, pd['time_vacf_ps'], pd['vacf'], elem_name)
         elif 'Phonon VDOS' in mode:
@@ -718,6 +743,22 @@ class AIMDMainWidget(QWidget):
                         ]
                         for row in itertools.zip_longest(*cols, fillvalue=""):
                             f.write("\t".join([f"{x:.6f}" if isinstance(x, (float, np.floating)) else str(x) for x in row]) + "\n")
+
+                    if pd.get('msd_mode') == 'tamsd' and pd.get('tamsd_time') is not None:
+                        with open(os.path.join(out_dir, '01b_MD_TAMSD_and_Fits.txt'), 'w', encoding='utf-8') as f:
+                            headers = [
+                                "Lag_Time(ps)", "TAMSD_Total(A^2)", "TAMSD_a", "TAMSD_b", "TAMSD_c", "TAMSD_Col",
+                                "Fit_Total", "Fit_a", "Fit_b", "Fit_c", "Fit_Col"
+                            ]
+                            f.write("\t".join(headers) + "\n")
+                            cols = [
+                                pd['tamsd_time'], pd['tamsd_total'], pd['tamsd_a'], pd['tamsd_b'],
+                                pd['tamsd_c'], pd['tamsd_col'],
+                                pd['tamsd_fit_tot'], pd['tamsd_fit_a'], pd['tamsd_fit_b'],
+                                pd['tamsd_fit_c'], pd['tamsd_fit_col']
+                            ]
+                            for row in zip(*cols):
+                                f.write("\t".join([f"{x:.6f}" if isinstance(x, (float, np.floating)) else str(x) for x in row]) + "\n")
 
                 elif choice == 1:
                     with open(os.path.join(out_dir, '02_MD_RMSD_and_Rg.txt'), 'w', encoding='utf-8') as f:

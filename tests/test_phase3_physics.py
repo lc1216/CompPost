@@ -13,6 +13,8 @@ from AIMDtools.physics import (
     resolve_origin_index,
     sigma_isotropic,
     sigma_tensor,
+    tamsd_tensor,
+    tamsd_total,
     trim_full_series,
 )
 
@@ -208,3 +210,60 @@ def test_trim_full_series_ignores_missing_keys():
     payload = {"time_ps_full": np.arange(6, dtype=float)}
     out = trim_full_series(payload, 2)
     assert len(out["time_ps_full"]) == 4
+
+
+# ---------------------------------------------------------------------------
+# TAMSD（时间平均 MSD，多时间原点）
+# ---------------------------------------------------------------------------
+def _tamsd_tensor_bruteforce(coords):
+    arr = np.asarray(coords, dtype=float)
+    n, m = arr.shape[0], arr.shape[1]
+    out = np.zeros((n, 3, 3))
+    for tau in range(1, n):
+        d = arr[tau:] - arr[:-tau]                 # (n-tau, m, 3)
+        out[tau] = np.einsum("tma,tmb->ab", d, d) / ((n - tau) * m)
+    return out
+
+
+def test_tamsd_tensor_matches_bruteforce():
+    rng = np.random.default_rng(0)
+    coords = rng.normal(size=(9, 3, 3))
+
+    got = tamsd_tensor(coords)
+    want = _tamsd_tensor_bruteforce(coords)
+
+    assert np.allclose(got, want, atol=1e-12)
+    assert np.allclose(got, np.transpose(got, (0, 2, 1)))   # 对称
+    assert np.allclose(got[0], 0.0)
+
+
+def test_tamsd_total_is_trace():
+    rng = np.random.default_rng(1)
+    coords = rng.normal(size=(7, 2, 3))
+    T = tamsd_tensor(coords)
+    assert np.allclose(tamsd_total(coords), T[:, 0, 0] + T[:, 1, 1] + T[:, 2, 2])
+
+
+def test_tamsd_brownian_slope():
+    """独立布朗运动：〈Δr²〉(τ) 应线性增长，斜率 = 3σ²（每坐标步方差 σ²）。
+
+    单次有限大小模拟的斜率有统计涨落（σ≈0.10，约 5%），这里对多个独立
+    随机种子取平均，平均值应收敛到解析值。
+    """
+    n, m, sigma = 400, 200, 0.8
+    tau = np.arange(1, n)
+    slopes = []
+    for seed in range(6):
+        rng = np.random.default_rng(seed)
+        coords = np.cumsum(rng.normal(0.0, sigma, size=(n, m, 3)), axis=0)
+        msd = tamsd_total(coords)
+        slopes.append(np.polyfit(tau, msd[1:], 1)[0])
+
+    assert np.isclose(np.mean(slopes), 3 * sigma ** 2, rtol=0.03)
+
+
+def test_tamsd_short_inputs():
+    assert tamsd_tensor(np.zeros((1, 4, 3))).shape == (1, 3, 3)
+    assert tamsd_tensor(np.zeros((0, 4, 3))).shape == (0, 3, 3)
+    with pytest.raises(ValueError):
+        tamsd_tensor(np.zeros((4, 2)))

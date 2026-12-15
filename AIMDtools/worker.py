@@ -5,6 +5,7 @@ from comppost_core.worker import ComputeWorker
 from AIMDtools.physics import (
     relative_displacement,
     resolve_origin_index,
+    tamsd_tensor,
     trim_full_series,
 )
 
@@ -329,6 +330,81 @@ class AIMDCalcWorker(ComputeWorker):
                     eta_Pa_s = (1.38e-23 * self.p['Temp_K']) / (6 * np.pi * 1.0e-10 * D_tot * 1e-4)
                     Visc_cP = eta_Pa_s * 1000.0
 
+            # ----------------- 可选：时间平均 MSD（TAMSD，多时间原点） -----------------
+            msd_mode = ('tamsd' if str(self.p.get('msdMode', 'single')).lower() == 'tamsd'
+                        else 'single')
+            tamsd_time = tamsd_tot = tamsd_a = tamsd_b = tamsd_c = tamsd_col = None
+            tamsd_fit_tot = tamsd_fit_a = tamsd_fit_b = tamsd_fit_c = tamsd_fit_col = None
+
+            if msd_mode == 'tamsd':
+                self.progress.emit("📈 正在计算时间平均 MSD (TAMSD) ...")
+                win = unwrappedCart[idx_range]                  # (W, N_tgt, 3)
+                W = win.shape[0]
+                if W > 2:
+                    T_tamsd = tamsd_tensor(win)                 # (W, 3, 3)
+                    dt_ps_local = self.p['dt_fs'] / 1000.0
+                    tamsd_time = np.arange(W) * dt_ps_local
+                    tamsd_tot = T_tamsd[:, 0, 0] + T_tamsd[:, 1, 1] + T_tamsd[:, 2, 2]
+
+                    U_axes = np.vstack([ua, ub, uc])
+                    proj = np.einsum('ai,tij,bj->tab', U_axes, T_tamsd, U_axes)
+                    tamsd_a = proj[:, 0, 0]
+                    tamsd_b = proj[:, 1, 1]
+                    tamsd_c = proj[:, 2, 2]
+
+                    # 集体：可动离子位移之和的 TAMSD（除以 N_tgt，与单原点定义一致）
+                    T_col = tamsd_tensor(win.sum(axis=1)[:, None, :])
+                    tamsd_col = ((T_col[:, 0, 0] + T_col[:, 1, 1] + T_col[:, 2, 2])
+                                 / max(1, N_tgt))
+
+                    P_tot = np.polyfit(tamsd_time, tamsd_tot, 1)
+                    tamsd_fit_tot = np.polyval(P_tot, tamsd_time)
+                    D_tot = max(0.0, P_tot[0] / 6.0) * 1e-4
+
+                    P_a = np.polyfit(tamsd_time, tamsd_a, 1)
+                    tamsd_fit_a = np.polyval(P_a, tamsd_time)
+                    D_a = max(0.0, P_a[0] / 2.0) * 1e-4
+
+                    P_b = np.polyfit(tamsd_time, tamsd_b, 1)
+                    tamsd_fit_b = np.polyval(P_b, tamsd_time)
+                    D_b = max(0.0, P_b[0] / 2.0) * 1e-4
+
+                    P_c = np.polyfit(tamsd_time, tamsd_c, 1)
+                    tamsd_fit_c = np.polyval(P_c, tamsd_time)
+                    D_c = max(0.0, P_c[0] / 2.0) * 1e-4
+
+                    P_col = np.polyfit(tamsd_time, tamsd_col, 1)
+                    tamsd_fit_col = np.polyval(P_col, tamsd_time)
+                    D_sigma = max(0.0, P_col[0] / 6.0) * 1e-4
+                    Haven_Ratio = (D_tot / D_sigma) if D_sigma > 1e-15 else 1.0
+
+                    valid_alpha = (tamsd_time > 0) & (tamsd_tot > 0)
+                    if np.sum(valid_alpha) > 2:
+                        try:
+                            Alpha = np.polyfit(np.log(tamsd_time[valid_alpha]),
+                                               np.log(tamsd_tot[valid_alpha]), 1)[0]
+                        except Exception:
+                            Alpha = 1.0
+
+                    D_tensor = np.zeros((3, 3))
+                    for a in range(3):
+                        for b in range(3):
+                            slope = np.polyfit(tamsd_time, T_tamsd[:, a, b], 1)[0]
+                            D_tensor[a, b] = max(0.0, 0.5 * slope) * 1e-4
+                    eig_vals, eig_vecs = np.linalg.eigh(D_tensor)
+                    sort_order = np.argsort(eig_vals)[::-1]
+                    eig_vals = np.maximum(0.0, eig_vals[sort_order])
+                    eig_vecs = eig_vecs[:, sort_order]
+                    d_mean = np.mean(eig_vals)
+                    fa_num = np.sqrt(1.5 * np.sum((eig_vals - d_mean) ** 2))
+                    fa_den = np.sqrt(np.sum(eig_vals ** 2)) + 1e-15
+                    anisotropy_fa = float(fa_num / fa_den)
+
+                    if D_tot > 1e-15:
+                        eta_Pa_s = (1.38e-23 * self.p['Temp_K']) / (
+                            6 * np.pi * 1.0e-10 * D_tot * 1e-4)
+                        Visc_cP = eta_Pa_s * 1000.0
+
             # VACF 与 VDOS
             dt_ps = self.p['dt_fs'] / 1000.0
             if numFrames > 10 and dt_ps > 0:
@@ -381,6 +457,13 @@ class AIMDCalcWorker(ComputeWorker):
                 
                 'fit_msd_tot': fit_msd_tot, 'fit_msd_a': fit_msd_a, 'fit_msd_b': fit_msd_b, 'fit_msd_c': fit_msd_c,
                 'fit_msd_col': fit_msd_col,
+                'msd_mode': msd_mode,
+                'tamsd_time': tamsd_time, 'tamsd_total': tamsd_tot,
+                'tamsd_a': tamsd_a, 'tamsd_b': tamsd_b, 'tamsd_c': tamsd_c,
+                'tamsd_col': tamsd_col,
+                'tamsd_fit_tot': tamsd_fit_tot, 'tamsd_fit_a': tamsd_fit_a,
+                'tamsd_fit_b': tamsd_fit_b, 'tamsd_fit_c': tamsd_fit_c,
+                'tamsd_fit_col': tamsd_fit_col,
                 'D_tot': D_tot, 'D_a': D_a, 'D_b': D_b, 'D_c': D_c, 'D_sigma': D_sigma,
                 'Haven_Ratio': Haven_Ratio,
                 

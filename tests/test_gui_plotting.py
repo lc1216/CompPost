@@ -292,3 +292,18 @@ def test_aimd_plot_labels_have_no_missing_glyphs():
         bad += [m for m in _draw_and_collect(fig) if "missing from font" in m]
 
     assert not bad, bad
+
+
+def test_aimd_msd_mode_selector(qapp):
+    """MSD 模式下拉框：默认单时间原点，第二项为 TAMSD。"""
+    from AIMDtools.view import AIMDMainWidget
+
+    w = AIMDMainWidget()
+    try:
+        assert w.cb_msd.count() == 2
+        assert w.cb_msd.currentIndex() == 0
+        assert "TAMSD" in w.cb_msd.itemText(1)
+        w.cb_msd.setCurrentIndex(1)
+        assert "TAMSD" in w.cb_msd.currentText()
+    finally:
+        w.deleteLater()
