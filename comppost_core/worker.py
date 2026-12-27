@@ -34,6 +34,11 @@ class ComputeWorker(QThread):
     #: 设置后，:meth:`publish_result` 会在发射前校验必需字段。
     result_contract = None
 
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        # 线程结束后释放 C++ 对象，避免重复计算积累 QThread 子对象。
+        self.finished.connect(self.deleteLater)
+
     def publish_result(self, payload: dict):
         """校验并发布结果负载。
 
@@ -99,12 +104,53 @@ class FunctionWorker(ComputeWorker):
 def shutdown_worker(worker):
     """Request interruption and wait for a running worker before Qt teardown.
 
-    View/tab ``closeEvent`` methods must not call ``deleteLater()`` on a
-    still-running QThread.  Calling this helper after ``requestInterruption()``
-    lets workers with cooperative cancellation return promptly and guarantees
-    the thread is finished before the widget (and its child QThread) is
-    destroyed.
+    Never call ``deleteLater()`` on a still-running QThread.  Calling this
+    helper requests cooperative cancellation and waits for the thread to
+    finish before its parent widget is destroyed.
     """
-    if worker is not None and worker.isRunning():
+    if worker is None:
+        return
+    try:
+        running = worker.isRunning()
+    except RuntimeError:
+        return  # wrapper already deleted by finished -> deleteLater
+    if running:
         worker.requestInterruption()
-        worker.wait()
+        try:
+            worker.wait()
+        except RuntimeError:
+            pass
+
+
+def shutdown_workers(root):
+    """Stop all running QThread descendants of ``root`` before teardown.
+
+    Child widgets do not receive ``QCloseEvent`` when their top-level window
+    closes, so top-level windows (via ``comppost_launch.ToolWindow``) must call
+    this helper explicitly.  All interruption requests are issued before
+    waiting so independent workers can stop in parallel; workers without
+    cooperative checks still delay shutdown until their current operation
+    finishes.
+    """
+    if root is None:
+        return
+    running = []
+    try:
+        for worker in root.findChildren(QThread):
+            try:
+                if worker.isRunning():
+                    running.append(worker)
+            except RuntimeError:
+                continue
+    except RuntimeError:
+        return
+    for worker in running:
+        try:
+            worker.requestInterruption()
+        except RuntimeError:
+            pass
+    for worker in running:
+        try:
+            worker.wait()
+        except RuntimeError:
+            pass

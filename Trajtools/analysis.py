@@ -212,6 +212,7 @@ def compute_voronoi(coords, elements, cell, atom_labels, center_indices,
     connectivity_pairs = []
     index_histogram = defaultdict(int)
     vols_list = []
+    failed_hulls = 0
 
     # 中心胞原子的全局索引区间在原点偏移段 (ix=0, iy=0, iz=0)
     center_block_offset = 13 * N_orig  # 3x3x3 中间第 14 个块为原点晶胞
@@ -233,6 +234,7 @@ def compute_voronoi(coords, elements, cell, atom_labels, center_indices,
             vor_vol = ConvexHull(cell_verts).volume
         except Exception:
             vor_vol = 0.0
+            failed_hulls += 1
 
         n_poly = defaultdict(int)
         valid_facets = 0
@@ -272,6 +274,7 @@ def compute_voronoi(coords, elements, cell, atom_labels, center_indices,
         "connectivity_pairs": connectivity_pairs,
         "index_histogram": dict(index_histogram),
         "vols_list": vols_list,
+        "failed_hulls": failed_hulls,
     }
 
 
@@ -357,6 +360,7 @@ def compute_strain(coords, elements, cell, atom_labels, center_indices,
     """逐中心原子构建凸包，求体积、表面积与球形度。"""
     inv_cell = np.linalg.inv(cell)
     poly_data = []
+    failed_hulls = 0
 
     for c_idx in center_indices:
         check_cancel(cancel_check)
@@ -388,9 +392,9 @@ def compute_strain(coords, elements, cell, atom_labels, center_indices,
                               if area > 1e-4 else 0.0)
                 poly_data.append((c_label, cn, vol, area, sphericity))
             except Exception:
-                pass
+                failed_hulls += 1
 
-    return {"poly_data": poly_data}
+    return {"poly_data": poly_data, "failed_hulls": failed_hulls}
 
 
 # ---------------------------------------------------------------------------

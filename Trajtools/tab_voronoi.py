@@ -252,7 +252,11 @@ class Tab5_Voronoi(QWidget):
 
         self.fig.tight_layout()
         self.canvas.draw()
-        QMessageBox.information(self, "Success", f"Voronoi topology computed for {len(self.voronoi_results)} sites!")
+        failed = int(payload.get("failed_hulls", 0))
+        msg = f"Voronoi topology computed for {len(self.voronoi_results)} sites!"
+        if failed:
+            msg += f"\n{failed} Voronoi-cell volume hull failure(s) were set to 0."
+        QMessageBox.information(self, "Success", msg)
 
     def export_report(self):
         if not self.voronoi_results: return

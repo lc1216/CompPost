@@ -108,6 +108,7 @@ class PolyStrainWorker(ComputeWorker):
             cn_all = np.zeros((numFrames, len(targetIndices)), dtype=int)
 
             site_v0 = np.zeros(len(targetIndices))
+            hull_failure_count = 0
 
             for f in range(numFrames):
                 if self.isInterruptionRequested():
@@ -152,7 +153,7 @@ class PolyStrainWorker(ComputeWorker):
                             baur_d = np.mean(np.abs(b_arr - b_mean)) / b_mean if b_mean > 1e-4 else 0.0
                             baur_distortion_all[f, c_local_idx] = baur_d
                         except Exception:
-                            pass
+                            hull_failure_count += 1
 
             mean_vol_t = np.mean(vol_time_all, axis=1)
             std_vol_t = np.std(vol_time_all, axis=1)
@@ -179,6 +180,9 @@ class PolyStrainWorker(ComputeWorker):
                     slope_dv_dd = p_fit[0]
 
             self.progress.emit("🔊 Analyzing breathing modes via FFT...")
+            if hull_failure_count:
+                self.progress.emit(
+                    f"⚠️ Skipped {hull_failure_count} frame/site convex-hull failures.")
             if numFrames > 10 and dt_ps > 0:
                 v_fluct = mean_vol_t - np.mean(mean_vol_t)
                 window = np.hanning(len(v_fluct))
@@ -220,6 +224,7 @@ class PolyStrainWorker(ComputeWorker):
                     'com_framework_atom_count': (
                         len(framework_indices) if framework_indices is not None else None),
                     'com_all_atom_count': (N_total if com_mode == 'Fix All Atoms Drift' else None),
+                    'hull_failure_count': int(hull_failure_count),
                 },
             }
             self.progress.emit("✅ Dynamic polyhedral analysis complete!")

@@ -132,21 +132,6 @@ def test_no_mathematical_angle_brackets_in_source():
     assert not offenders, offenders
 
 
-def test_app_builds_first_module_on_startup(qapp):
-    """回归：QTabBar 默认 index 为 0，setCurrentIndex(0) 不发信号。
-
-    若不显式 switch_module(0)，启动后首屏会是空白。
-    """
-    from CompPost_app import CompPostApp
-
-    window = CompPostApp()
-    try:
-        assert window.routes[0]["instance"] is not None, "启动时未构建首个模块"
-        assert window.main_stack.currentIndex() == 0
-    finally:
-        window.deleteLater()
-
-
 def test_fel_1d_profile_annotates_migration_barrier():
     """Phase 3：1D 自由能曲线应标注 ΔG‡，且字体下无缺字形。"""
     import matplotlib

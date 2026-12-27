@@ -1,6 +1,6 @@
-# CompPost Suite Pro (Micro-Toolchain & Unified Platform)
+# CompPost Suite Pro (Micro-Toolchain)
 
-专为计算材料学、凝聚态物理、固态电池电化学储能体系与固体电解质研发打造的高性能、解耦微工具链与统一综合后处理分析平台[cite: 22]。
+专为计算材料学、凝聚态物理、固态电池电化学储能体系与固体电解质研发打造的高性能、解耦微工具链后处理分析平台[cite: 22]。
 
 ---
 
@@ -12,18 +12,18 @@
 每个子模块（如 `AIMDtools`, `Trajtools`, `Chgcartools`, `PDOStools` 等）均为完备且自洽的独立工程，内部自带输入输出解析引擎、后台计算线程、绘图类与独立的桌面入口（`main.py`）。不依赖外部公共核心库即可双击或命令启动。
 
 
-2. **顶层无缝统一调度（Pluggable Aggregation）**：
-通过顶层胶囊导航栏（`CompPost_app.py`），以标准组件契约（Widget Contract）形式按需动态载入各子工具，实现科研全流程闭环分析。
+2. **单工具独立启动（CLI-first）**：
+不再维护顶层聚合窗口。每个工具通过 `python <Tool>/main.py`、`python -m <Tool>.main` 或安装后的 `comppost-*` 命令独立启动；公共的主题、窗口与 PDF 报告逻辑由 `comppost_launch.py` 提供。
 
 
 3. **消除路径陷阱（Dual-Context Path Safety）**：
-所有子模块在 `main.py` 中内置动态环境根路径寻址，兼顾了独立运行与顶层统一调度两种使用场景，彻底杜绝 `ModuleNotFoundError`。
+所有子模块在 `main.py` 中保留最小化的根路径寻址，使源码目录直接启动与安装后模块启动都可用，彻底杜绝 `ModuleNotFoundError`。
 
 
 
 ```text
 CompPost/
-├── CompPost_app.py           # 【主程序入口】顶层胶囊 Ribbon 导航栏与全模块调度
+├── comppost_launch.py        # 独立工具共享启动层：QApplication、主题、PDF 报告、窗口级线程清理
 │
 ├── AIMDtools/                # 【独立工具 1】AIMD 输运扩散、热力学与声子谱分析套件
 │   ├── main.py               # 独立启动桌面应用
@@ -347,22 +347,15 @@ $$\bar{\bar{V}}(z) = \frac{1}{L} \int_{z - L/2}^{z + L/2} \bar{V}(z') \, \mathrm
 
 ## 快速上手与运行方式
 
-### 1. 统一综合平台启动 (Unified Suite)
+### 1. 各子模块独立启动 (Standalone CLI)
 
-在项目根目录下直接运行：
-
-```bash
-python CompPost_app.py
-
-```
-
-### 2. 各子模块作为独立应用单独运行 (Standalone Tools)
-
-每个子工具均可单独双击或独立启动，互不干扰：
+每个子工具均可单独启动，互不干扰。在仓库根目录下可以直接运行：
 
 ```bash
 # 启动动力学分析套件
 python AIMDtools/main.py
+# 也可以使用模块方式
+python -m AIMDtools.main
 
 # 启动轨迹与多面体拓扑套件
 python Trajtools/main.py
@@ -383,7 +376,22 @@ python PolyStraintools/main.py
 python Settingstools/main.py
 ```
 
-### 3. 运行回归测试 (Regression Tests)
+安装为可编辑包后，还可以使用控制台命令：
+
+```bash
+pip install -e .
+comppost-aimd
+comppost-traj
+comppost-chgcar
+comppost-pdos
+comppost-hoptrack
+comppost-polystrain
+comppost-settings
+```
+
+每个独立窗口顶部都带有当前模块的 PDF Report 按钮；启动时会自动应用 Settings 中保存的主题。
+
+### 2. 运行回归测试 (Regression Tests)
 
 依赖与测试配置统一在根目录 `pyproject.toml`。首次运行前安装测试依赖：
 

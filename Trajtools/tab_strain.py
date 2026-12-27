@@ -249,7 +249,11 @@ class Tab4_Strain(QWidget):
 
         self.fig.tight_layout()
         self.canvas.draw()
-        QMessageBox.information(self, "Success", f"Polyhedral shape solved for {len(self.poly_data)} sites!")
+        failed = int(payload.get("failed_hulls", 0)) if payload else 0
+        msg = f"Polyhedral shape solved for {len(self.poly_data)} sites!"
+        if failed:
+            msg += f"\n{failed} convex-hull failure(s) were skipped."
+        QMessageBox.information(self, "Success", msg)
 
     def export_report(self):
         if not self.poly_data: return

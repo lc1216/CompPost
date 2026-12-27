@@ -224,7 +224,8 @@ class Tab2_Coord(QWidget):
                     try:
                         s, e = map(int, item.split('-'))
                         center_indices.extend(range(s-1, e))
-                    except: pass
+                    except ValueError:
+                        pass
                 elif item.isdigit():
                     center_indices.append(int(item) - 1)
 

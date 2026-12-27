@@ -94,8 +94,11 @@ class ThemeManager:
             return False
 
     @staticmethod
-    def apply_theme(theme_name, font_family, font_size, update_mpl=True):
-        """同时刷新 Qt 界面风格与 Matplotlib 绘图参数；返回配置是否成功持久化。"""
+    def apply_theme(theme_name, font_family, font_size, update_mpl=True, persist=True):
+        """同时刷新 Qt 界面风格与 Matplotlib 绘图参数；返回配置是否成功持久化。
+
+        ``persist=False`` 用于启动时应用已保存配置，避免每次启动重复写盘。
+        """
         app = QApplication.instance()
         if not app:
             return False
@@ -252,4 +255,6 @@ class ThemeManager:
                 'text.color': c[1]
             })
 
+        if not persist:
+            return True
         return ThemeManager.save_config(theme_name, font_family, font_size)

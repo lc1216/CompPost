@@ -98,3 +98,23 @@ def test_importing_analysis_does_not_pull_in_qt():
     )
     assert result.returncode == 0, result.stderr
     assert "ok" in result.stdout
+
+
+def test_other_pure_modules_import_without_qt():
+    """其他工具的纯计算内核也不应被包 __init__ 连带拉入 PyQt。"""
+    import subprocess
+    import sys
+
+    code = (
+        "import sys; "
+        f"sys.path.insert(0, r'{ROOT}'); "
+        "import AIMDtools.physics, Chgcartools.core, PDOStools.core, Trajtools.analysis; "
+        "assert 'PyQt6' not in sys.modules, 'PyQt6 was imported'; "
+        "print('ok')"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True, text=True, timeout=120,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "ok" in result.stdout

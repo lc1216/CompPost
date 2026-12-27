@@ -20,8 +20,17 @@ dependencies = [
 [project.optional-dependencies]
 test = ["pytest>=7.0"]
 
+[project.scripts]
+comppost-aimd = "AIMDtools.main:main"
+comppost-traj = "Trajtools.main:main"
+comppost-chgcar = "Chgcartools.main:main"
+comppost-pdos = "PDOStools.main:main"
+comppost-hoptrack = "HopTracktools.main:main"
+comppost-polystrain = "PolyStraintools.main:main"
+comppost-settings = "Settingstools.main:main"
+
 [tool.setuptools]
-py-modules = ["CompPost_app"]
+py-modules = ["comppost_launch"]
 
 [tool.setuptools.packages.find]
 include = [
