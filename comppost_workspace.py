@@ -1,7 +1,7 @@
-"""Unified CompPost workspace window opened by ``Start-CompPost.cmd``.
+"""Unified CompPost workspace window opened by ``Start-CompPost.pyw``.
 
 The micro-tools remain independently launchable via their own ``main.py`` /
-``Start-<Tool>.cmd`` scripts and console scripts.  This module is the optional
+``Start-<Tool>.pyw`` launchers and console scripts.  This module is the optional
 tabbed workspace used as the default for the general Start-CompPost launcher.
 """
 from __future__ import annotations

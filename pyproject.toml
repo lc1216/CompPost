@@ -31,7 +31,7 @@ comppost-settings = "Settingstools.main:main"
 comppost-suite = "comppost_workspace:main"
 
 [tool.setuptools]
-py-modules = ["comppost_launch", "comppost_workspace"]
+py-modules = ["comppost_boot", "comppost_launch", "comppost_workspace"]
 
 [tool.setuptools.packages.find]
 include = [

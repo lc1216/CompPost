@@ -118,15 +118,17 @@ entry for each tool in `pyproject.toml`:
 tool = "tools.main:main"
 ```
 
-The default `Start-CompPost.cmd` opens the optional tabbed workspace
-(`comppost_workspace.py`), while `Start-CompPost.cmd <tool>` and the per-tool
+The default `Start-CompPost.pyw` opens the optional tabbed workspace
+(`comppost_workspace.py`), while `Start-CompPost.pyw <tool>` and the per-tool
 `main.py` / console scripts still launch one tool per process.
 
-For Windows users, root-level `Start-CompPost.cmd` (workspace by default, or
-`Start-CompPost.cmd aimd`) and per-tool `Start-<Tool>.cmd` wrappers call
-`scripts/launch.cmd`, which probes Python environments for the GUI dependencies
-and launches the GUI via `pythonw.exe` so no console window remains. It honors
-`COMPPOST_PYTHON`, `COMPPOST_CONDA_ENV`, `COMPPOST_NO_PAUSE`, and `COMPPOST_DRY_RUN`.
+For Windows users, root-level `Start-CompPost.pyw` (workspace by default, or
+`Start-CompPost.pyw aimd`) and per-tool `Start-<Tool>.pyw` wrappers use the
+stdlib-only `comppost_boot.py`. Windows executes `.pyw` files with the signed
+`pyw.exe` (avoiding `.cmd` unknown-publisher prompts and console windows);
+`comppost_boot.py` probes Python environments for the GUI dependencies and
+launches the GUI via `pythonw.exe`. It honors `COMPPOST_PYTHON`,
+`COMPPOST_CONDA_ENV`, and `COMPPOST_DRY_RUN`.
 
 ## Refactoring Workflow
 
