@@ -14,7 +14,12 @@
 都可用。
 """
 from comppost_core.io import parse_cell_steps, parse_out_steps, parse_xyz_steps
-from comppost_core.pbc import minimum_image_fractional, unwrap_trajectory
+from comppost_core.pbc import (
+    COM_DRIFT_MODES,
+    minimum_image_fractional,
+    remove_com_drift,
+    unwrap_trajectory,
+)
 from comppost_core.results import (
     AIMD_RESULT_FIELDS,
     CHGCAR_RESULT_FIELDS,
@@ -40,6 +45,8 @@ __all__ = [
     "parse_out_steps",
     "minimum_image_fractional",
     "unwrap_trajectory",
+    "COM_DRIFT_MODES",
+    "remove_com_drift",
 ]
 
 

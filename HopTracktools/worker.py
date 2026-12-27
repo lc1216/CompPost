@@ -2,8 +2,10 @@ import numpy as np
 from collections import defaultdict
 
 from comppost_core.pbc import (
+    COM_DRIFT_MODES,
     format_ambiguity_warning,
     minimum_image_fractional,
+    remove_com_drift,
     unwrap_trajectory,
 )
 from comppost_core.cancellation import ComputeCancelled
@@ -48,25 +50,53 @@ class DynamicHopVoronoiWorker(ComputeWorker):
             ]
             if not target_indices:
                 raise ValueError(f"No atoms found for target ion [{target_elem}].")
+            com_mode = self.p.get('comMode', 'None') or 'None'
+            if com_mode not in COM_DRIFT_MODES:
+                raise ValueError(f"Unknown COM drift mode [{com_mode}].")
+            target_set = set(target_indices)
+            framework_indices = [i for i in range(N_total) if i not in target_set]
+            if "Framework" in com_mode and not framework_indices:
+                raise ValueError(
+                    "COM drift mode 'Fix Framework Drift' requires at least one "
+                    "non-target (framework) atom in the trajectory.")
 
             numFrames = len(self.p['idxXYZ'])
             N_tgt = len(target_indices)
             coords_all = np.zeros((numFrames, N_tgt, 3))
+            all_coords = (np.zeros((numFrames, N_total, 3))
+                          if com_mode != 'None' else None)
 
             for f in range(numFrames):
                 if self.isInterruptionRequested():
                     return
                 hLine = self.p['xyz_headers'][self.p['idxXYZ'][f]] - 1
-                for i_idx, g_idx in enumerate(target_indices):
-                    pts = self.p['raw_xyz'][hLine + 1 + g_idx].split()
-                    coords_all[f, i_idx, :] = [float(pts[1]), float(pts[2]), float(pts[3])]
+                if all_coords is not None:
+                    for i in range(N_total):
+                        pts = self.p['raw_xyz'][hLine + 1 + i].split()
+                        if len(pts) >= 4:
+                            all_coords[f, i, :] = [float(pts[1]), float(pts[2]), float(pts[3])]
+                    coords_all[f] = all_coords[f, target_indices, :]
+                else:
+                    for i_idx, g_idx in enumerate(target_indices):
+                        pts = self.p['raw_xyz'][hLine + 1 + g_idx].split()
+                        coords_all[f, i_idx, :] = [float(pts[1]), float(pts[2]), float(pts[3])]
 
             # 先做相邻帧 PBC 展开，再在展开后的分数坐标里求参考格点。
             # 这样可以避免“对已回卷坐标直接求平均”在跨边界时把格点拉到盒子中央，
             # 并且对变胞轨迹（NPT）保持仿射一致的分数参考位置。
-            unwrapped_cart, unwrap_diag = unwrap_trajectory(
-                coords_all, self.p['cell_data'], self.p['idxCELL'],
-                cancel_check=self.isInterruptionRequested)
+            if all_coords is None:
+                unwrapped_cart, unwrap_diag = unwrap_trajectory(
+                    coords_all, self.p['cell_data'], self.p['idxCELL'],
+                    cancel_check=self.isInterruptionRequested)
+            else:
+                unwrapped_all, unwrap_diag = unwrap_trajectory(
+                    all_coords, self.p['cell_data'], self.p['idxCELL'],
+                    cancel_check=self.isInterruptionRequested)
+                corrected_all = remove_com_drift(
+                    unwrapped_all, com_mode,
+                    framework_indices=(framework_indices
+                                       if "Framework" in com_mode else None))
+                unwrapped_cart = corrected_all[:, target_indices, :]
             cell_cache = {}
             unwrapped_frac = np.zeros_like(coords_all)
             for f in range(numFrames):
@@ -88,7 +118,8 @@ class DynamicHopVoronoiWorker(ComputeWorker):
                 if self.isInterruptionRequested():
                     return
                 cell, inv_cell = self._cell(f, cell_cache)
-                curr_frac = coords_all[f] @ inv_cell              # (N_tgt, 3)
+                # 在扣除 COM 漂移后的连续分数坐标中做格点匹配
+                curr_frac = unwrapped_frac[f]                     # (N_tgt, 3)
                 for i in range(N_tgt):
                     diff_frac = curr_frac[i] - site_frac          # (N_sites, 3)
                     min_frac = minimum_image_fractional(diff_frac, cell)
@@ -211,6 +242,11 @@ class DynamicHopVoronoiWorker(ComputeWorker):
                     'n_frames': int(numFrames),
                     'site_reference': 'unwrapped fractional mean over first eq_window frames',
                     'minimum_image': 'per-frame lattice, triclinic-safe shortest image',
+                    'com_mode': com_mode,
+                    'com_reference_frame': 0,
+                    'com_framework_atom_count': (
+                        len(framework_indices) if "Framework" in com_mode else None),
+                    'com_all_atom_count': (N_total if com_mode == 'Fix All Atoms Drift' else None),
                     'voronoi_sublattice': ('target_ions_only'
                                             if (HAS_SCIPY_VORONOI and N_tgt >= 4) else None),
                 },

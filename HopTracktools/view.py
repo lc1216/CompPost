@@ -14,7 +14,7 @@ from matplotlib.ticker import ScalarFormatter
 
 from HopTracktools.utils import HopTrackParser
 from HopTracktools.worker import DynamicHopVoronoiWorker
-from comppost_core.pbc import format_ambiguity_warning
+from comppost_core.pbc import COM_DRIFT_MODES, format_ambiguity_warning
 
 class HopTrackMainWidget(QWidget):
     def __init__(self, parent_widget=None):
@@ -85,11 +85,21 @@ class HopTrackMainWidget(QWidget):
         self.spin_dt.setRange(0.01, 99999.0); self.spin_dt.setValue(1.0)
         lay_p.addWidget(self.spin_dt, 3, 1)
 
+        lay_p.addWidget(QLabel("COM Drift Fix:"), 4, 0)
+        self.cb_com = QComboBox()
+        self.cb_com.addItems(COM_DRIFT_MODES)
+        self.cb_com.setCurrentText('None')
+        self.cb_com.setToolTip(
+            "Subtract COM translation drift before site/hop analysis. "
+            "'Fix Framework Drift' removes non-target (framework) COM motion; "
+            "'Fix All Atoms Drift' removes the COM of all atoms.")
+        lay_p.addWidget(self.cb_com, 4, 1)
+
         self.btn_run = QPushButton("⚡ Execute Hop & Voronoi Tracking")
         self.btn_run.setObjectName("btnPrimary")
         self.btn_run.setFixedHeight(40)
         self.btn_run.clicked.connect(self.run_hop_analysis)
-        lay_p.addWidget(self.btn_run, 4, 0, 1, 2)
+        lay_p.addWidget(self.btn_run, 5, 0, 1, 2)
         layout_left.addWidget(gb_param)
 
         gb_metrics = QGroupBox("3. Kinetic & Network Metrics")
@@ -192,7 +202,8 @@ class HopTrackMainWidget(QWidget):
             'targetElem': self.cb_elem.currentText(),
             'r_site': self.spin_rsite.value(),
             'persist_window': self.spin_persist.value(),
-            'dt_fs': self.spin_dt.value()
+            'dt_fs': self.spin_dt.value(),
+            'comMode': self.cb_com.currentText()
         }
 
         self.btn_run.setEnabled(False)
@@ -228,7 +239,8 @@ class HopTrackMainWidget(QWidget):
             f"Mean Res. Time τ : {mean_res:.3f} ps\n"
             f"Jump Freq. Γ     : {jump_freq:.3f} THz\n"
             f"Mean Bottleneck  : {mean_bottle:.3f} Å\n"
-            f"Active Network   : {res['N_tgt']} sites"
+            f"Active Network   : {res['N_tgt']} sites\n"
+            f"COM Drift Fix    : {res.get('metadata', {}).get('com_mode', 'None')}"
         )
 
         self.table_hops.setRowCount(len(hop_events))

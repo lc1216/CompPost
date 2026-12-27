@@ -1,8 +1,10 @@
 import numpy as np
 
 from comppost_core.pbc import (
+    COM_DRIFT_MODES,
     format_ambiguity_warning,
     minimum_image_fractional,
+    remove_com_drift,
     unwrap_trajectory,
 )
 from comppost_core.cancellation import ComputeCancelled
@@ -78,6 +80,19 @@ class PolyStrainWorker(ComputeWorker):
             unwrap_warning = format_ambiguity_warning(unwrap_diag)
             if unwrap_warning:
                 self.progress.emit("⚠️ " + unwrap_warning)
+
+            com_mode = self.p.get('comMode', 'None') or 'None'
+            if com_mode not in COM_DRIFT_MODES:
+                raise ValueError(f"Unknown COM drift mode [{com_mode}].")
+            framework_indices = None
+            if "Framework" in com_mode:
+                framework_indices = [i for i in range(N_total) if i not in targetIndices]
+                if not framework_indices:
+                    raise ValueError(
+                        "COM drift mode 'Fix Framework Drift' requires at least one "
+                        "non-target (framework) atom in the trajectory.")
+            unwrappedCartAll = remove_com_drift(
+                unwrappedCartAll, com_mode, framework_indices=framework_indices)
 
             self.progress.emit("📦 Solving instantaneous convex hulls and strain tensors...")
             time_ps = np.arange(numFrames) * dt_ps
@@ -200,6 +215,11 @@ class PolyStrainWorker(ComputeWorker):
                     'n_frames': int(numFrames),
                     'dt_fs': float(self.p.get('dt_fs', 0.0)),
                     'polyCutoff': float(self.p.get('polyCutoff', 0.0)),
+                    'com_mode': com_mode,
+                    'com_reference_frame': 0,
+                    'com_framework_atom_count': (
+                        len(framework_indices) if framework_indices is not None else None),
+                    'com_all_atom_count': (N_total if com_mode == 'Fix All Atoms Drift' else None),
                 },
             }
             self.progress.emit("✅ Dynamic polyhedral analysis complete!")

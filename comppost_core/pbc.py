@@ -28,10 +28,15 @@ __all__ = [
     "minimum_image_fractional",
     "unwrap_trajectory",
     "format_ambiguity_warning",
+    "COM_DRIFT_MODES",
+    "remove_com_drift",
 ]
 
 #: 有界搜索允许的最大候选整数平移数（防止病态晶胞把内存/时间撑爆）
 _MAX_CANDIDATES = 5000
+
+#: 与 AIMD 界面一致的质心漂移校正模式
+COM_DRIFT_MODES = ("None", "Fix Framework Drift", "Fix All Atoms Drift")
 
 
 def _reciprocal_column_norms(cell: np.ndarray) -> np.ndarray:
@@ -212,3 +217,60 @@ def format_ambiguity_warning(diagnostics):
         f"（最大 {diagnostics['max_step_fraction']:.2f} × 最短晶面间距；"
         f"首见帧 {frame_text}）。请确认轨迹输出足够密集，否则跨胞次数无法可靠还原。"
     )
+
+
+def remove_com_drift(coords, mode="None", *, framework_indices=None,
+                     reference_frame=0):
+    """Remove center-of-mass (COM) drift from an unwrapped trajectory.
+
+    Parameters
+    ----------
+    coords : array_like, shape (n_frames, n_atoms, 3)
+        Unwrapped Cartesian coordinates.
+    mode : {"None", "Fix Framework Drift", "Fix All Atoms Drift"}
+        ``"Fix Framework Drift"`` subtracts the COM motion of the atoms in
+        ``framework_indices``; ``"Fix All Atoms Drift"`` subtracts the COM of
+        all atoms.  The shift is referenced to ``reference_frame`` so that
+        the COM position at that frame is kept fixed.
+    framework_indices : sequence of int, optional
+        Atom indices treated as the framework (required for Framework mode).
+    reference_frame : int, default 0
+        Frame whose COM is used as the zero reference.
+
+    Returns
+    -------
+    ndarray, shape (n_frames, n_atoms, 3)
+        A corrected copy; the input array is not modified.
+    """
+    arr = np.asarray(coords, dtype=float)
+    if arr.ndim != 3 or arr.shape[2] != 3:
+        raise ValueError("coords must have shape (n_frames, n_atoms, 3)")
+    mode = "None" if mode is None else str(mode)
+    if mode not in COM_DRIFT_MODES:
+        raise ValueError(
+            f"Unknown COM drift mode {mode!r}; expected one of {COM_DRIFT_MODES}.")
+    if mode == "None" or arr.size == 0:
+        return arr.copy()
+    if arr.shape[0] == 0 or arr.shape[1] == 0:
+        return arr.copy()
+    reference_frame = int(reference_frame)
+    if not 0 <= reference_frame < arr.shape[0]:
+        raise ValueError(
+            f"reference_frame must be in [0, {arr.shape[0] - 1}], got {reference_frame}.")
+
+    if mode == "Fix Framework Drift":
+        if framework_indices is None:
+            raise ValueError(
+                "Fix Framework Drift requires framework_indices.")
+        indices = np.asarray(list(framework_indices), dtype=int)
+        if indices.size == 0:
+            raise ValueError(
+                "Fix Framework Drift requires at least one framework atom.")
+        if np.any(indices < 0) or np.any(indices >= arr.shape[1]):
+            raise ValueError("framework_indices contains out-of-range atom indices.")
+        com = arr[:, indices, :].mean(axis=1, keepdims=True)
+    else:
+        com = arr.mean(axis=1, keepdims=True)
+
+    shift = com - com[reference_frame:reference_frame + 1, :, :]
+    return arr - shift

@@ -14,7 +14,7 @@ from matplotlib.figure import Figure
 from PolyStraintools.utils import PolyStrainParser
 from PolyStraintools.worker import PolyStrainWorker
 from PolyStraintools.plots import PolyStrainPlotter
-from comppost_core.pbc import format_ambiguity_warning
+from comppost_core.pbc import COM_DRIFT_MODES, format_ambiguity_warning
 
 class PolyStrainMainWidget(QWidget):
     def __init__(self, parent_widget=None):
@@ -94,11 +94,22 @@ class PolyStrainMainWidget(QWidget):
         self.spin_end.setRange(0, 999999); self.spin_end.setValue(0)
         lay_p.addWidget(self.spin_end, 5, 1)
 
+        lay_p.addWidget(QLabel("COM Drift Fix:"), 6, 0)
+        self.cb_com = QComboBox()
+        self.cb_com.addItems(COM_DRIFT_MODES)
+        self.cb_com.setCurrentText('None')
+        self.cb_com.setToolTip(
+            "Subtract COM translation drift from unwrapped coordinates before "
+            "displacement analysis. Polyhedral shape metrics use relative "
+            "coordinates and are invariant to uniform translation; "
+            "'Fix Framework Drift' uses non-target atoms.")
+        lay_p.addWidget(self.cb_com, 6, 1)
+
         self.btn_run = QPushButton("⚡ Execute Polyhedral Tracking")
         self.btn_run.setObjectName("btnPrimary")
         self.btn_run.setFixedHeight(42)
         self.btn_run.clicked.connect(self.run_poly_tracking)
-        lay_p.addWidget(self.btn_run, 6, 0, 1, 2)
+        lay_p.addWidget(self.btn_run, 7, 0, 1, 2)
         layout_left.addWidget(gb_param)
 
         gb_metrics = QGroupBox("3. Dynamic Polyhedral Metrics")
@@ -227,7 +238,8 @@ class PolyStrainMainWidget(QWidget):
             'targetElem': self.cb_center.currentText(),
             'ligandElem': self.cb_ligand.currentText(),
             'polyCutoff': self.spin_cutoff.value(),
-            'dt_fs': self.spin_dt.value()
+            'dt_fs': self.spin_dt.value(),
+            'comMode': self.cb_com.currentText()
         }
 
         self.btn_run.setEnabled(False)
@@ -262,7 +274,8 @@ class PolyStrainMainWidget(QWidget):
             f"Max Vol. Strain : {max_strain:.2f} %\n"
             f"dV/dd Slope     : {res['slope_dv_dd']:.3f} Å²\n"
             f"Corr. R(d, V)   : {res['r_corr_dv']:.3f}\n"
-            f"Breathing Peak  : {peak_w:.1f} cm⁻¹"
+            f"Breathing Peak  : {peak_w:.1f} cm⁻¹\n"
+            f"COM Drift Fix   : {res.get('metadata', {}).get('com_mode', 'None')}"
         )
 
         N_sites = res['vol_time_all'].shape[1]
