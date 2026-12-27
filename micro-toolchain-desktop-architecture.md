@@ -126,6 +126,9 @@ For Windows users, root-level `Start-CompPost.cmd` (menu / `Start-CompPost.cmd a
 and per-tool `Start-<Tool>.cmd` wrappers call `scripts/launch.cmd`, which probes
 Python environments for the selected tool's view import and honors
 `COMPPOST_PYTHON`, `COMPPOST_CONDA_ENV`, `COMPPOST_NO_PAUSE`, and `COMPPOST_DRY_RUN`.
+For double-click use, matching `Start-*.lnk` shortcuts target `cmd.exe` and run the
+`.cmd` internally, avoiding the Windows ShellExecute “unknown publisher” warning for
+command scripts. `scripts/make_shortcuts.py` regenerates them after moving the repo.
 
 ## Refactoring Workflow
 

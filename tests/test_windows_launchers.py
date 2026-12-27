@@ -7,6 +7,8 @@ import pytest
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows cmd launchers")
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
 
 def _run_cmd(command, env_extra=None):
     env = os.environ.copy()
@@ -36,3 +38,20 @@ def test_start_cmd_rejects_unknown_tool():
     result = _run_cmd("Start-CompPost.cmd not-a-tool", {"COMPPOST_PYTHON": sys.executable})
     assert result.returncode == 2
     assert "Unknown tool" in result.stdout
+
+
+def test_shortcuts_exist_for_menu_and_all_tools():
+    names = [
+        "Start-CompPost.lnk",
+        "Start-AIMDtools.lnk",
+        "Start-Trajtools.lnk",
+        "Start-Chgcartools.lnk",
+        "Start-PDOStools.lnk",
+        "Start-HopTracktools.lnk",
+        "Start-PolyStraintools.lnk",
+        "Start-Settingstools.lnk",
+    ]
+    for name in names:
+        path = os.path.join(ROOT, name)
+        assert os.path.isfile(path), name
+        assert os.path.getsize(path) > 0, name
