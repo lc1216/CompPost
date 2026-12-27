@@ -24,6 +24,10 @@
 ```text
 CompPost/
 ├── comppost_launch.py        # 独立工具共享启动层：QApplication、主题、PDF 报告、窗口级线程清理
+├── Start-CompPost.cmd        # Windows 启动器：菜单选择工具，或 Start-CompPost.cmd aimd
+├── Start-AIMDtools.cmd       # 各工具双击启动脚本（共 7 个）
+├── scripts/
+│   └── launch.cmd            # 公共 Python 环境自动探测与工具启动逻辑
 │
 ├── AIMDtools/                # 【独立工具 1】AIMD 输运扩散、热力学与声子谱分析套件
 │   ├── main.py               # 独立启动桌面应用
@@ -347,7 +351,32 @@ $$\bar{\bar{V}}(z) = \frac{1}{L} \int_{z - L/2}^{z + L/2} \bar{V}(z') \, \mathrm
 
 ## 快速上手与运行方式
 
-### 1. 各子模块独立启动 (Standalone CLI)
+### 1. Windows 双击或 CMD 启动 (Start scripts)
+
+直接双击项目根目录下的启动脚本，或在 cmd 中执行：
+
+```bat
+Start-CompPost.cmd
+Start-CompPost.cmd aimd
+Start-CompPost.cmd traj
+Start-CompPost.cmd chgcar
+Start-CompPost.cmd pdos
+Start-CompPost.cmd hoptrack
+Start-CompPost.cmd polystrain
+Start-CompPost.cmd settings
+```
+
+也可以直接双击 `Start-AIMDtools.cmd`、`Start-Trajtools.cmd`、
+`Start-Chgcartools.cmd`、`Start-PDOStools.cmd`、`Start-HopTracktools.cmd`、
+`Start-PolyStraintools.cmd`、`Start-Settingstools.cmd`。
+
+启动脚本会自动寻找可导入该工具的 Python：优先使用环境变量
+`COMPPOST_PYTHON`，其次使用项目内虚拟环境、名为 `ml` 的 conda 环境
+（`D:\anaconda` 等常见路径，可用 `COMPPOST_CONDA_ENV` 修改），最后尝试
+`py -3` 与 PATH 中的 Python。启动失败时默认暂停显示错误；自动化调用可设置
+`COMPPOST_NO_PAUSE=1`，使用 `COMPPOST_DRY_RUN=1` 只打印解析到的 Python 与入口。
+
+### 2. 各子模块独立启动 (Standalone CLI)
 
 每个子工具均可单独启动，互不干扰。在仓库根目录下可以直接运行：
 
@@ -391,7 +420,7 @@ comppost-settings
 
 每个独立窗口顶部都带有当前模块的 PDF Report 按钮；启动时会自动应用 Settings 中保存的主题。
 
-### 2. 运行回归测试 (Regression Tests)
+### 3. 运行回归测试 (Regression Tests)
 
 依赖与测试配置统一在根目录 `pyproject.toml`。首次运行前安装测试依赖：
 

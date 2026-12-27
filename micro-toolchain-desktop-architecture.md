@@ -122,6 +122,11 @@ Do not reintroduce a shared master window as the default entry point; tools are
 launched one per process via `python tools/main.py`, `python -m tools.main`, or
 the installed console script.
 
+For Windows users, root-level `Start-CompPost.cmd` (menu / `Start-CompPost.cmd aimd`)
+and per-tool `Start-<Tool>.cmd` wrappers call `scripts/launch.cmd`, which probes
+Python environments for the selected tool's view import and honors
+`COMPPOST_PYTHON`, `COMPPOST_CONDA_ENV`, `COMPPOST_NO_PAUSE`, and `COMPPOST_DRY_RUN`.
+
 ## Refactoring Workflow
 
 1. Identify discrete functional domains from the monolithic codebase.
