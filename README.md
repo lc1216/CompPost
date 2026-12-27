@@ -26,7 +26,6 @@ CompPost/
 ├── comppost_launch.py        # 独立工具共享启动层：QApplication、主题、PDF 报告、窗口级线程清理
 ├── Start-CompPost.cmd        # Windows 启动器：菜单选择工具，或 Start-CompPost.cmd aimd
 ├── Start-AIMDtools.cmd       # 各工具双击启动脚本（共 7 个）
-├── Start-*.lnk               # 双击启动快捷方式（通过 cmd.exe 执行，不触发 .cmd 安全提示）
 ├── scripts/
 │   └── launch.cmd            # 公共 Python 环境自动探测与工具启动逻辑
 │
@@ -354,20 +353,7 @@ $$\bar{\bar{V}}(z) = \frac{1}{L} \int_{z - L/2}^{z + L/2} \bar{V}(z') \, \mathrm
 
 ### 1. Windows 双击或 CMD 启动 (Start scripts)
 
-需要双击启动时，直接双击项目根目录下的 `.lnk` 快捷方式：
-
-```bat
-Start-CompPost.lnk
-Start-AIMDtools.lnk
-Start-Trajtools.lnk
-Start-Chgcartools.lnk
-Start-PDOStools.lnk
-Start-HopTracktools.lnk
-Start-PolyStraintools.lnk
-Start-Settingstools.lnk
-```
-
-在 cmd 中仍可调用 `.cmd` 脚本：
+直接双击项目根目录下的 `.cmd` 脚本，或在 cmd 中调用它们：
 
 ```bat
 Start-CompPost.cmd
@@ -380,11 +366,13 @@ Start-CompPost.cmd polystrain
 Start-CompPost.cmd settings
 ```
 
-> Windows 直接双击 `.cmd` 时可能弹出“打开文件 - 安全警告”（未知发布者）。
-> 这是 Windows ShellExecute 对命令脚本的检查，脚本内部无法关闭。需要双击启动时
-> 请使用同名的 `.lnk` 快捷方式：它指向微软签名的 `cmd.exe`，由 `cmd.exe` 直接执行
-> `.cmd`，不会触发该提示。快捷方式内是绝对路径；如果移动了项目目录，请运行
-> `python scripts\make_shortcuts.py` 重新生成；`.cmd` 也可直接在 cmd 中调用。
+如果仓库是从网络下载/解压而来，Windows 可能给 `.cmd` 加上“来自 Internet”的
+Zone.Identifier 标记并弹出安全警告。在仓库根目录的 PowerShell 中执行一次
+`Get-ChildItem -Recurse -File | Unblock-File` 即可清除该标记，或从 cmd 执行：
+
+```bat
+powershell -NoProfile -Command "Get-ChildItem -Recurse -File | Unblock-File"
+```
 
 启动脚本会自动寻找可导入该工具的 Python：优先使用环境变量
 `COMPPOST_PYTHON`，其次使用项目内虚拟环境、名为 `ml` 的 conda 环境
