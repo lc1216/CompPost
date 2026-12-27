@@ -123,8 +123,8 @@ The default `Start-CompPost.pyw` opens the optional tabbed workspace
 `main.py` / console scripts still launch one tool per process.
 
 For Windows users, root-level `Start-CompPost.pyw` (workspace by default, or
-`Start-CompPost.pyw aimd`) and per-tool `Start-<Tool>.pyw` wrappers use the
-stdlib-only `comppost_boot.py`. Windows executes `.pyw` files with the signed
+`Start-CompPost.pyw aimd`) and the per-tool `Start-Modules\Start-<Tool>.pyw`
+wrappers use the stdlib-only `comppost_boot.py`. Windows executes `.pyw` files with the signed
 `pyw.exe` (avoiding `.cmd` unknown-publisher prompts and console windows);
 `comppost_boot.py` probes Python environments for the GUI dependencies and
 launches the GUI via `pythonw.exe`. It honors `COMPPOST_PYTHON`,

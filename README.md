@@ -14,7 +14,8 @@
 
 2. **PYW 双击启动与统一工作区（无 .cmd、无控制台）**：
 双击 `Start-CompPost.pyw` 会直接打开包含全部 7 个模块的统一主窗口
-（`comppost_workspace.py`）；也可以双击 `Start-AIMDtools.pyw` 等启动单个模块，
+（`comppost_workspace.py`）；也可以双击 `Start-Modules` 文件夹中的
+`Start-AIMDtools.pyw` 等启动单个模块，
 或使用 `python -m <Tool>.main` / 安装后的 `comppost-*` 命令。
 `.pyw` 由系统签名的 `pyw.exe` 打开，`comppost_boot.py`（纯标准库）自动寻找
 依赖环境后通过 `pythonw.exe` 启动 GUI，不经过 `.cmd`，无控制台窗口。
@@ -31,7 +32,10 @@ CompPost/
 ├── comppost_boot.py          # .pyw 启动器的纯标准库 Python 环境探测与 pythonw 启动逻辑
 ├── comppost_workspace.py     # 统一主窗口：7 个模块 Tabs 与汇总 PDF 报告
 ├── Start-CompPost.pyw        # 双击启动器：默认直接打开统一主窗口，可带工具名参数
-├── Start-AIMDtools.pyw       # 各工具双击启动器（共 7 个）
+├── Start-Modules/            # 各工具独立双击启动器（共 7 个）
+│   ├── Start-AIMDtools.pyw
+│   ├── Start-Trajtools.pyw
+│   └── ...                   # CHGCAR / PDOS / HopTrack / PolyStrain / Settings
 │
 ├── AIMDtools/                # 【独立工具 1】AIMD 输运扩散、热力学与声子谱分析套件
 │   ├── main.py               # 独立启动桌面应用
@@ -360,14 +364,14 @@ $$\bar{\bar{V}}(z) = \frac{1}{L} \int_{z - L/2}^{z + L/2} \bar{V}(z') \, \mathrm
 直接双击项目根目录下的 `.pyw` 文件：
 
 ```text
-Start-CompPost.pyw       # 统一主窗口
-Start-AIMDtools.pyw      # 单独打开 AIMDtools
-Start-Trajtools.pyw
-Start-Chgcartools.pyw
-Start-PDOStools.pyw
-Start-HopTracktools.pyw
-Start-PolyStraintools.pyw
-Start-Settingstools.pyw
+Start-CompPost.pyw                     # 统一主窗口
+Start-Modules\Start-AIMDtools.pyw      # 单独打开 AIMDtools
+Start-Modules\Start-Trajtools.pyw
+Start-Modules\Start-Chgcartools.pyw
+Start-Modules\Start-PDOStools.pyw
+Start-Modules\Start-HopTracktools.pyw
+Start-Modules\Start-PolyStraintools.pyw
+Start-Modules\Start-Settingstools.pyw
 ```
 
 `Start-CompPost.pyw` 不带参数时直接打开统一主窗口；也可以通过参数指定模块，

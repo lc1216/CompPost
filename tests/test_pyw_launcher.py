@@ -1,4 +1,5 @@
 """Stdlib .pyw bootstrap launcher tests (no .cmd, no shortcuts)."""
+import glob
 import os
 import subprocess
 import sys
@@ -58,16 +59,24 @@ def test_pyw_entry_accepts_tool_argument():
 
 @pytest.mark.parametrize("name", [
     "Start-CompPost.pyw",
-    "Start-AIMDtools.pyw",
-    "Start-Trajtools.pyw",
-    "Start-Chgcartools.pyw",
-    "Start-PDOStools.pyw",
-    "Start-HopTracktools.pyw",
-    "Start-PolyStraintools.pyw",
-    "Start-Settingstools.pyw",
+    "Start-Modules/Start-AIMDtools.pyw",
+    "Start-Modules/Start-Trajtools.pyw",
+    "Start-Modules/Start-Chgcartools.pyw",
+    "Start-Modules/Start-PDOStools.pyw",
+    "Start-Modules/Start-HopTracktools.pyw",
+    "Start-Modules/Start-PolyStraintools.pyw",
+    "Start-Modules/Start-Settingstools.pyw",
 ])
 def test_every_pyw_launcher_entry_passes_dry_run(name):
     result = _run_entry(name)
     assert result.returncode == 0, result.stderr
     assert "[CompPost] Tool:" in result.stdout
     assert "[CompPost] Entry:" in result.stdout
+
+
+def test_only_workspace_launcher_stays_at_root():
+    root_launchers = sorted(
+        os.path.basename(p)
+        for p in glob.glob(os.path.join(ROOT, "Start-*.pyw"))
+    )
+    assert root_launchers == ["Start-CompPost.pyw"]
