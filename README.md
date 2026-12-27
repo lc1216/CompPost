@@ -56,30 +56,25 @@ CompPost/
 │   ├── core.py               # 非正交投影几何积分、宏观滑动平均滤波与任意米勒晶面插值引擎
 │   └── requirements.md       # 依赖说明（统一指向根目录 pyproject.toml）
 │
-├── BVELtools/                # 【独立工具 4】BVEL 软键价势能面与离子迁移通道配置套件
-│   ├── main.py               # 独立启动桌面应用
-│   ├── view.py               # 双栏 CFL 指令控制台与氧化态矩阵表格
-│   └── core.py               # 氧化态字典库、网格等比例自适应算法与文件处理器
-│
-├── PDOStools/                # 【独立工具 5】自旋极化量子态密度与催化能带中心分析套件
+├── PDOStools/                # 【独立工具 4】自旋极化量子态密度与催化能带中心分析套件
 │   ├── main.py               # 独立启动桌面应用
 │   ├── view.py               # 学术级投影态密度画板与交互式能带中心分析器
 │   └── core.py               # 多列数据对齐、高阶能带矩（中心与带宽）积分引擎
 │
-├── HopTracktools/            # 【独立工具 6】离子跃迁追踪、驻留动力学与动态 Voronoi 喉道呼吸分析套件
+├── HopTracktools/            # 【独立工具 5】离子跃迁追踪、驻留动力学与动态 Voronoi 喉道呼吸分析套件
 │   ├── main.py               # 独立启动桌面应用
 │   ├── view.py               # 跃迁阶梯图、泊松动力学拟合与动态喉道分析界面
 │   ├── worker.py             # 时均格点聚类、动态 Voronoi 剖分与喉道内切半径求解核心
 │   └── utils.py              # 内置轨迹时序解析器
 │
-├── PolyStraintools/          # 【独立工具 7】动态多面体体积追踪与晶格呼吸应变分析套件
+├── PolyStraintools/          # 【独立工具 6】动态多面体体积追踪与晶格呼吸应变分析套件
 │   ├── main.py               # 独立启动桌面应用
 │   ├── view.py               # 散点云映射、时间演化与晶格呼吸主工作区
 │   ├── plots.py              # d ~ V 映射图、系综均值 Profile 与呼吸声子 FFT 绘图类
 │   ├── worker.py             # 逐帧三维凸包多面体体积与局部剪切/体积应变张量求解核心
 │   └── utils.py              # 内置时序数据流解析器
 │
-└── Settingstools/            # 【独立工具 8】视觉风格管理与 Matplotlib 配色联动中心
+└── Settingstools/            # 【独立工具 7】视觉风格管理与 Matplotlib 配色联动中心
     ├── main.py               # 独立启动桌面应用
     ├── view.py               # 风格切换与即时渲染沙盒
     └── manager.py            # 全局 QSS 调色板引擎、Matplotlib 参数联动与持久化存储
@@ -313,15 +308,7 @@ $$\varepsilon = \frac{\int_{E_{\min}}^{E_{\max}} E \cdot \rho(E) \, \mathrm{d}E}
 
 ---
 
-### 9. 软键价势能面 (BVEL Energy Landscape)
-
-$$\text{BVEL}(\mathbf{r}) = \sum_{i} \left[ D_0 \left( \exp\left[ 2\alpha (R_0 - r_i) \right] - 2\exp\left[ \alpha (R_0 - r_i) \right] \right) + \frac{q_{\text{ion}} q_i}{r_i} \text{erfc}\left(\frac{r_i}{C}\right) \right]$$
-
-基于 Pauling 键价理论与 Morse 势，扫描移动阳离子的静电与化学斥力势阱，预测三维最低阻力渗透网络。
-
----
-
-### 10. 三维电荷密度剖面、功函数与任意晶面切片分析 (CHGCAR / LOCPOT Analysis)
+### 9. 三维电荷密度剖面、功函数与任意晶面切片分析 (CHGCAR / LOCPOT Analysis)
 
 #### 非正交晶系几何严密投影与线电荷密度 ($\bar{\rho}$)
 
@@ -385,9 +372,6 @@ python Chgcartools/main.py
 
 # 启动量子态密度分析套件
 python PDOStools/main.py
-
-# 启动键价势能面套件
-python BVELtools/main.py
 
 # 启动离子跳跃追踪套件
 python HopTracktools/main.py

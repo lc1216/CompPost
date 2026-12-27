@@ -20,10 +20,9 @@ from comppost_core.report import (
 from PyQt6.QtGui import QFont
 from PyQt6.QtCore import Qt
 
-# 📦 导入 8 大解耦微工具链套件模块
+# 📦 导入 7 大解耦微工具链套件模块
 from Trajtools import TrajExtractWidget as Mod2_TrajExtract
 from Chgcartools import ChgcarMainWidget as Mod3_Chgcar
-from BVELtools import BVELMainWidget as Mod5_BVEL
 from AIMDtools import AIMDMainWidget as Mod6_AIMD
 from PDOStools import PDOSMainWidget as Mod8_PDOS
 from HopTracktools import HopTrackMainWidget as Mod9_HopTrack
@@ -88,12 +87,11 @@ class CompPostApp(QMainWindow):
         self.routes = [
             {"name": "1. Trajectory & Structures", "class": Mod2_TrajExtract, "instance": None},
             {"name": "2. Charge Density (CHGCAR)", "class": Mod3_Chgcar, "instance": None},
-            {"name": "3. BVEL Landscape", "class": Mod5_BVEL, "instance": None},
-            {"name": "4. AIMD Transport", "class": Mod6_AIMD, "instance": None},
-            {"name": "5. Quantum PDOS", "class": Mod8_PDOS, "instance": None},
-            {"name": "6. Ion Hopping", "class": Mod9_HopTrack, "instance": None},
-            {"name": "7. Polyhedral Strain", "class": Mod10_PolyStrain, "instance": None},
-            {"name": "8. Settings & Themes", "class": Mod7_Settings, "instance": None}
+            {"name": "3. AIMD Transport", "class": Mod6_AIMD, "instance": None},
+            {"name": "4. Quantum PDOS", "class": Mod8_PDOS, "instance": None},
+            {"name": "5. Ion Hopping", "class": Mod9_HopTrack, "instance": None},
+            {"name": "6. Polyhedral Strain", "class": Mod10_PolyStrain, "instance": None},
+            {"name": "7. Settings & Themes", "class": Mod7_Settings, "instance": None}
         ]
 
         for route in self.routes:

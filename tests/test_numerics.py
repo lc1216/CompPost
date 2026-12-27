@@ -189,23 +189,6 @@ def test_detect_band_gap_metallic():
 
 
 # ---------------------------------------------------------------------------
-# BVEL 网格自适应（BVELtools/core.py）
-# ---------------------------------------------------------------------------
-def test_adaptive_mesh_scales_with_cell_length():
-    from BVELtools.core import BVELParser
-
-    nx, ny, nz = BVELParser.calculate_adaptive_mesh([9.0, 12.0, 15.0], resolution=0.1)
-    assert (nx, ny, nz) == (90, 120, 150)
-
-
-def test_adaptive_mesh_has_floor_of_20():
-    from BVELtools.core import BVELParser
-
-    nx, ny, nz = BVELParser.calculate_adaptive_mesh([1.0, 1.0, 1.0], resolution=0.1)
-    assert (nx, ny, nz) == (20, 20, 20)
-
-
-# ---------------------------------------------------------------------------
 # Phase 2：Trajtools tab 的纯计算内核（线程化后必须保持同样的数值行为）
 # ---------------------------------------------------------------------------
 def test_rdf_compute_integrates_to_neighbour_count():

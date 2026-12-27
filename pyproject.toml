@@ -27,7 +27,6 @@ py-modules = ["CompPost_app"]
 include = [
     "comppost_core*",
     "AIMDtools*",
-    "BVELtools*",
     "Chgcartools*",
     "HopTracktools*",
     "PDOStools*",
