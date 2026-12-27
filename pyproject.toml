@@ -28,9 +28,10 @@ comppost-pdos = "PDOStools.main:main"
 comppost-hoptrack = "HopTracktools.main:main"
 comppost-polystrain = "PolyStraintools.main:main"
 comppost-settings = "Settingstools.main:main"
+comppost-suite = "comppost_workspace:main"
 
 [tool.setuptools]
-py-modules = ["comppost_launch"]
+py-modules = ["comppost_launch", "comppost_workspace"]
 
 [tool.setuptools.packages.find]
 include = [

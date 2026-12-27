@@ -12,8 +12,12 @@
 每个子模块（如 `AIMDtools`, `Trajtools`, `Chgcartools`, `PDOStools` 等）均为完备且自洽的独立工程，内部自带输入输出解析引擎、后台计算线程、绘图类与独立的桌面入口（`main.py`）。不依赖外部公共核心库即可双击或命令启动。
 
 
-2. **单工具独立启动（CLI-first）**：
-不再维护顶层聚合窗口。每个工具通过 `python <Tool>/main.py`、`python -m <Tool>.main` 或安装后的 `comppost-*` 命令独立启动；公共的主题、窗口与 PDF 报告逻辑由 `comppost_launch.py` 提供。
+2. **CMD 启动与统一工作区（CLI-first + Optional Workspace）**：
+双击 `Start-CompPost.cmd` 会直接打开包含全部 7 个模块的统一主窗口
+（`comppost_workspace.py`），不显示控制台菜单；也可以使用
+`Start-CompPost.cmd aimd` 或各工具的 `Start-*.cmd` 独立启动单个模块。
+所有图形界面均通过 `pythonw.exe` 启动，启动后命令行窗口自动关闭。公共主题、
+窗口与 PDF 报告逻辑由 `comppost_launch.py` 提供。
 
 
 3. **消除路径陷阱（Dual-Context Path Safety）**：
@@ -24,7 +28,8 @@
 ```text
 CompPost/
 ├── comppost_launch.py        # 独立工具共享启动层：QApplication、主题、PDF 报告、窗口级线程清理
-├── Start-CompPost.cmd        # Windows 启动器：菜单选择工具，或 Start-CompPost.cmd aimd
+├── comppost_workspace.py     # 统一主窗口：7 个模块 Tabs 与汇总 PDF 报告
+├── Start-CompPost.cmd        # Windows 启动器：默认直接打开统一主窗口，可带工具名参数
 ├── Start-AIMDtools.cmd       # 各工具双击启动脚本（共 7 个）
 ├── scripts/
 │   └── launch.cmd            # 公共 Python 环境自动探测与工具启动逻辑
@@ -366,6 +371,10 @@ Start-CompPost.cmd polystrain
 Start-CompPost.cmd settings
 ```
 
+`Start-CompPost.cmd` 不带参数时直接打开统一主窗口，不再显示选择菜单；也可以直接
+双击 `Start-AIMDtools.cmd`、`Start-Trajtools.cmd` 等只打开对应模块。启动脚本优先
+使用 `pythonw.exe` 启动图形界面，控制台窗口在启动后立即关闭。
+
 如果仓库是从网络下载/解压而来，Windows 可能给 `.cmd` 加上“来自 Internet”的
 Zone.Identifier 标记并弹出安全警告。在仓库根目录的 PowerShell 中执行一次
 `Get-ChildItem -Recurse -File | Unblock-File` 即可清除该标记，或从 cmd 执行：
@@ -377,8 +386,9 @@ powershell -NoProfile -Command "Get-ChildItem -Recurse -File | Unblock-File"
 启动脚本会自动寻找可导入该工具的 Python：优先使用环境变量
 `COMPPOST_PYTHON`，其次使用项目内虚拟环境、名为 `ml` 的 conda 环境
 （`D:\anaconda` 等常见路径，可用 `COMPPOST_CONDA_ENV` 修改），最后尝试
-`py -3` 与 PATH 中的 Python。启动失败时默认暂停显示错误；自动化调用可设置
-`COMPPOST_NO_PAUSE=1`，使用 `COMPPOST_DRY_RUN=1` 只打印解析到的 Python 与入口。
+`py -3` 与 PATH 中的 Python。自动化调用可设置 `COMPPOST_NO_PAUSE=1`，
+使用 `COMPPOST_DRY_RUN=1` 只打印解析到的 Python 与入口；设置
+`COMPPOST_CONSOLE=1` 可在控制台中调试启动（会保留控制台窗口）。
 
 ### 2. 各子模块独立启动 (Standalone CLI)
 

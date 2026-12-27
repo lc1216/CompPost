@@ -118,13 +118,14 @@ entry for each tool in `pyproject.toml`:
 tool = "tools.main:main"
 ```
 
-Do not reintroduce a shared master window as the default entry point; tools are
-launched one per process via `python tools/main.py`, `python -m tools.main`, or
-the installed console script.
+The default `Start-CompPost.cmd` opens the optional tabbed workspace
+(`comppost_workspace.py`), while `Start-CompPost.cmd <tool>` and the per-tool
+`main.py` / console scripts still launch one tool per process.
 
-For Windows users, root-level `Start-CompPost.cmd` (menu / `Start-CompPost.cmd aimd`)
-and per-tool `Start-<Tool>.cmd` wrappers call `scripts/launch.cmd`, which probes
-Python environments for the selected tool's view import and honors
+For Windows users, root-level `Start-CompPost.cmd` (workspace by default, or
+`Start-CompPost.cmd aimd`) and per-tool `Start-<Tool>.cmd` wrappers call
+`scripts/launch.cmd`, which probes Python environments for the GUI dependencies
+and launches the GUI via `pythonw.exe` so no console window remains. It honors
 `COMPPOST_PYTHON`, `COMPPOST_CONDA_ENV`, `COMPPOST_NO_PAUSE`, and `COMPPOST_DRY_RUN`.
 
 ## Refactoring Workflow

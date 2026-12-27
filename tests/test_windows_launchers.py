@@ -27,6 +27,13 @@ def test_start_cmd_dry_run_selects_tool_and_python():
     assert "AIMDtools\\main.py" in result.stdout
 
 
+def test_start_cmd_defaults_to_unified_workspace():
+    result = _run_cmd("Start-CompPost.cmd", {"COMPPOST_PYTHON": sys.executable})
+    assert result.returncode == 0, result.stderr
+    assert "Tool: CompPost Suite" in result.stdout
+    assert "comppost_workspace.py" in result.stdout
+
+
 def test_per_tool_cmd_wrapper_dry_run():
     result = _run_cmd("Start-Settingstools.cmd", {"COMPPOST_PYTHON": sys.executable})
     assert result.returncode == 0, result.stderr

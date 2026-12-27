@@ -60,3 +60,16 @@ def test_tool_window_empty_pdf_report_shows_message(qapp, monkeypatch):
         assert calls, "expected an informative message when there is nothing to export"
     finally:
         w.deleteLater()
+
+
+def test_workspace_builds_first_module_on_startup(qapp):
+    """统一主窗口启动时必须显式构建首个 tab，否则首屏空白。"""
+    from comppost_workspace import CompPostWorkspaceWindow
+
+    window = CompPostWorkspaceWindow()
+    try:
+        assert window.routes[0]["instance"] is not None
+        assert window.main_stack.currentIndex() == 0
+    finally:
+        window.close()
+        window.deleteLater()
