@@ -99,6 +99,6 @@ def parse_out_steps(lines):
                 steps.append(curr_step)
                 cell_data.append(np.array([va, vb, vc], dtype=np.float64))
                 curr_step = None
-            except Exception:
+            except (ValueError, IndexError):
                 pass
     return steps, cell_data

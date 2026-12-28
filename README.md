@@ -40,6 +40,8 @@ CompPost/
 ├── AIMDtools/                # 【独立工具 1】AIMD 输运扩散、热力学与声子谱分析套件
 │   ├── main.py               # 独立启动桌面应用
 │   ├── view.py               # 统一交互工作区
+│   ├── exports.py            # 批量导出动作 mixin（MSD/RMSD/FEL/CHGCAR 等）
+│   ├── plot_dispatch.py      # 绘图模式切换 mixin
 │   ├── plots.py              # 高斯密度映射、2D/3D FEL、VACF 与声子 VDOS 绘图类
 │   ├── worker.py             # 周期性边界展开、质心校正与各向异性扩散求解核心
 │   ├── dialogs.py            # 报表导出、数据拼接与超胞 CHGCAR 导出窗口
@@ -64,6 +66,7 @@ CompPost/
 ├── Chgcartools/              # 【独立工具 3】电荷/静电势平面平均、功函数、差分电荷与多边形切面分析
 │   ├── main.py               # 独立启动桌面应用
 │   ├── view.py               # 1D 剖面与 2D 晶胞切片交互工作区
+│   ├── plots.py              # 一维剖面/二维切片渲染 mixin
 │   ├── worker.py             # 异步大文件读取与三端差分计算后台线程
 │   ├── core.py               # 非正交投影几何积分、宏观滑动平均滤波与任意米勒晶面插值引擎
 │   └── requirements.md       # 依赖说明（统一指向根目录 pyproject.toml）
@@ -71,6 +74,9 @@ CompPost/
 ├── PDOStools/                # 【独立工具 4】自旋极化量子态密度与催化能带中心分析套件
 │   ├── main.py               # 独立启动桌面应用
 │   ├── view.py               # 学术级投影态密度画板与交互式能带中心分析器
+│   ├── plots.py              # PDOS/COHP 绘图与前沿轨道描述符 mixin
+│   ├── exports.py            # Origin 数据导出 mixin
+│   ├── worker.py             # PDOS/COHP 异步解析 worker
 │   └── core.py               # 多列数据对齐、高阶能带矩（中心与带宽）积分引擎
 │
 ├── HopTracktools/            # 【独立工具 5】离子跃迁追踪、驻留动力学与动态 Voronoi 喉道呼吸分析套件

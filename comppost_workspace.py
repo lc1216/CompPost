@@ -138,7 +138,12 @@ class CompPostWorkspaceWindow(QMainWindow):
 
     def closeEvent(self, event):
         # 顶层窗口关闭时子控件不会收到 closeEvent，统一从这里停止所有 worker。
-        shutdown_workers(self)
+        remaining = shutdown_workers(self, timeout_ms=3000)
+        if remaining:
+            QMessageBox.warning(
+                self, "Background Tasks",
+                "后台任务尚未结束，正在等待其安全退出以避免崩溃。")
+            shutdown_workers(self)
         super().closeEvent(event)
 
     def switch_module(self, index):

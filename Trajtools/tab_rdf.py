@@ -203,7 +203,7 @@ class Tab1_RDF(QWidget):
         if self._ax2 is not None:
             try:
                 self.fig1.delaxes(self._ax2)
-            except Exception:
+            except (ValueError, KeyError):
                 pass
             self._ax2 = None
 

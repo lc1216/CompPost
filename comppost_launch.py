@@ -88,7 +88,12 @@ class ToolWindow(QMainWindow):
     def closeEvent(self, event):
         # QMainWindow 是顶层窗口；其子控件的 closeEvent 不会自动触发，
         # 因此必须在这里统一停止所有后代 QThread。
-        shutdown_workers(self)
+        remaining = shutdown_workers(self, timeout_ms=3000)
+        if remaining:
+            QMessageBox.warning(
+                self, "Background Tasks",
+                "后台任务尚未结束，正在等待其安全退出以避免崩溃。")
+            shutdown_workers(self)
         super().closeEvent(event)
 
 

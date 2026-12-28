@@ -6,15 +6,34 @@ class ChgcarParser:
     """VASP CHGCAR / LOCPOT 格式核心计算引擎与界面物理分析器"""
 
     @staticmethod
+    def detect_locpot(filepath):
+        """Detect LOCPOT from filename or a VASP title-line marker.
+
+        CHGCAR and LOCPOT share the same file layout, so this is a deliberately
+        conservative heuristic: filename containing ``LOCPOT``, or a title line
+        containing ``LOCPOT`` / ``ELECTROSTATIC POTENTIAL``.
+        """
+        filename = os.path.basename(filepath).upper()
+        if "LOCPOT" in filename:
+            return True
+        try:
+            with open(filepath, 'r', encoding='utf-8', errors='ignore') as fh:
+                title = fh.readline().strip().upper()
+        except OSError:
+            return False
+        return ("LOCPOT" in title
+                or "ELECTROSTATIC POTENTIAL" in title
+                or "ELECTROSTATIC_POTENTIAL" in title)
+
+    @staticmethod
     def parse_chgcar_file(filepath):
         from pymatgen.io.vasp import Chgcar
         chg = Chgcar.from_file(filepath)
         struct = chg.structure
         total_data = chg.data.get("total", None)
         diff_data = chg.data.get("diff", None)
-        
-        filename = os.path.basename(filepath).upper()
-        is_locpot = "LOCPOT" in filename
+
+        is_locpot = ChgcarParser.detect_locpot(filepath)
         return struct, total_data, diff_data, is_locpot
 
     @staticmethod

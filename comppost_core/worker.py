@@ -1,4 +1,6 @@
 """统一的后台计算线程基类。"""
+import time
+
 from PyQt6.QtCore import QThread, pyqtSignal
 
 from comppost_core.cancellation import ComputeCancelled
@@ -101,28 +103,36 @@ class FunctionWorker(ComputeWorker):
             self.result.emit(payload)
 
 
-def shutdown_worker(worker):
+def shutdown_worker(worker, timeout_ms=None):
     """Request interruption and wait for a running worker before Qt teardown.
 
     Never call ``deleteLater()`` on a still-running QThread.  Calling this
     helper requests cooperative cancellation and waits for the thread to
-    finish before its parent widget is destroyed.
+    finish before its parent widget is destroyed.  When ``timeout_ms`` is
+    supplied, returns ``False`` if the worker is still running after the wait.
     """
     if worker is None:
-        return
+        return True
     try:
         running = worker.isRunning()
     except RuntimeError:
-        return  # wrapper already deleted by finished -> deleteLater
+        return True  # wrapper already deleted by finished -> deleteLater
     if running:
         worker.requestInterruption()
         try:
-            worker.wait()
+            if timeout_ms is None:
+                worker.wait()
+            else:
+                worker.wait(max(0, int(timeout_ms)))
         except RuntimeError:
             pass
+    try:
+        return not worker.isRunning()
+    except RuntimeError:
+        return True
 
 
-def shutdown_workers(root):
+def shutdown_workers(root, timeout_ms=None):
     """Stop all running QThread descendants of ``root`` before teardown.
 
     Child widgets do not receive ``QCloseEvent`` when their top-level window
@@ -130,10 +140,12 @@ def shutdown_workers(root):
     this helper explicitly.  All interruption requests are issued before
     waiting so independent workers can stop in parallel; workers without
     cooperative checks still delay shutdown until their current operation
-    finishes.
+    finishes.  Returns the list of workers still running after waiting (empty
+    when all stopped).  With ``timeout_ms`` the wait is bounded so the caller
+    can show status feedback and then finish waiting safely.
     """
     if root is None:
-        return
+        return []
     running = []
     try:
         for worker in root.findChildren(QThread):
@@ -143,14 +155,28 @@ def shutdown_workers(root):
             except RuntimeError:
                 continue
     except RuntimeError:
-        return
+        return []
     for worker in running:
         try:
             worker.requestInterruption()
         except RuntimeError:
             pass
+    deadline = (None if timeout_ms is None
+                else time.monotonic() + max(0, int(timeout_ms)) / 1000.0)
     for worker in running:
         try:
-            worker.wait()
+            if deadline is None:
+                worker.wait()
+            else:
+                remaining_ms = max(0, int((deadline - time.monotonic()) * 1000))
+                worker.wait(remaining_ms)
         except RuntimeError:
             pass
+    still_running = []
+    for worker in running:
+        try:
+            if worker.isRunning():
+                still_running.append(worker)
+        except RuntimeError:
+            continue
+    return still_running

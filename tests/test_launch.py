@@ -3,7 +3,7 @@ import threading
 
 from PyQt6.QtWidgets import QMessageBox, QWidget
 
-from comppost_core.worker import ComputeWorker
+from comppost_core.worker import ComputeWorker, shutdown_workers
 from comppost_launch import ToolWindow
 
 
@@ -73,3 +73,27 @@ def test_workspace_builds_first_module_on_startup(qapp):
     finally:
         window.close()
         window.deleteLater()
+
+
+def test_shutdown_workers_reports_still_running_after_timeout(qapp):
+    class _SlowStop(ComputeWorker):
+        def __init__(self, started_event):
+            super().__init__()
+            self._started = started_event
+
+        def run(self):
+            self._started.set()
+            self.msleep(200)
+
+    started = threading.Event()
+    root = QWidget()
+    worker = _SlowStop(started)
+    worker.setParent(root)
+    worker.start()
+    try:
+        assert started.wait(2.0), "worker thread did not start"
+        remaining = shutdown_workers(root, timeout_ms=10)
+        assert worker in remaining
+        assert worker.wait(3000), "worker did not finish"
+    finally:
+        root.deleteLater()

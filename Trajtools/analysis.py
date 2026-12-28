@@ -487,7 +487,7 @@ def extract_polyhedra(coords, elements, cell, atom_labels, c_elem, l_elem_filter
                 try:
                     s, e = map(int, part.split('-'))
                     sel_idx.update(range(s - 1, e))
-                except Exception:
+                except (ValueError, TypeError):
                     pass
             elif part.isdigit():
                 sel_idx.add(int(part) - 1)

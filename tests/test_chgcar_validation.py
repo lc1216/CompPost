@@ -82,3 +82,17 @@ def test_charge_difference_diagnostics():
     diag_neutral = ChgcarParser.charge_difference_diagnostics(ab, a, b_neutral, diff_neutral)
     assert np.isclose(diag_neutral["sum_diff"], 0.0)
     assert diag_neutral["is_neutral"] is True
+
+
+def test_detect_locpot_from_filename_and_title(tmp_path):
+    titled = tmp_path / "CHGCAR_potential.vasp"
+    titled.write_text("Electrostatic potential\n", encoding="utf-8")
+    assert ChgcarParser.detect_locpot(str(titled)) is True
+
+    named = tmp_path / "LOCPOT"
+    named.write_text("some title\n", encoding="utf-8")
+    assert ChgcarParser.detect_locpot(str(named)) is True
+
+    charge = tmp_path / "CHGCAR"
+    charge.write_text("charge density\n", encoding="utf-8")
+    assert ChgcarParser.detect_locpot(str(charge)) is False

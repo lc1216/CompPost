@@ -65,6 +65,13 @@ def test_pdos_render_emits_no_tight_layout_warning(qapp):
     assert not bad, bad
 
 
+def test_pdos_can_follow_global_theme_palette(qapp):
+    w = _configured_pdos_widget()
+    assert w.drop_theme.itemText(0) == "Follow Global Theme"
+    w.drop_theme.setCurrentText("Follow Global Theme")
+    assert len(w._pdos_theme_colors()) >= 4
+
+
 # ---------------------------------------------------------------------------
 # 缺陷 7：set_xticklabels 前未固定刻度数量
 # ---------------------------------------------------------------------------

@@ -361,7 +361,7 @@ class AIMDCalcWorker(ComputeWorker):
                     try:
                         P_alpha = np.polyfit(np.log(t_rel[valid]), np.log(m_rel[valid]), 1)
                         Alpha = P_alpha[0]
-                    except Exception:
+                    except (ValueError, TypeError, np.linalg.LinAlgError, FloatingPointError):
                         Alpha = 1.0
                 if D_tot > 1e-15:
                     eta_Pa_s = (1.38e-23 * self.p['Temp_K']) / (6 * np.pi * 1.0e-10 * D_tot * 1e-4)
@@ -444,7 +444,7 @@ class AIMDCalcWorker(ComputeWorker):
                         try:
                             Alpha = np.polyfit(np.log(tamsd_time[valid_alpha]),
                                                np.log(tamsd_sel[valid_alpha]), 1)[0]
-                        except Exception:
+                        except (ValueError, TypeError, np.linalg.LinAlgError, FloatingPointError):
                             Alpha = 1.0
 
                     D_tensor = np.zeros((3, 3))
@@ -619,7 +619,7 @@ class AIMDCalcWorker(ComputeWorker):
                 U, S, Vt = np.linalg.svd(X_centered, full_matrices=False)
                 pc1_full = (U * S)[:, 0]
                 pc2_full = (U * S)[:, 1]
-            except Exception:
+            except (ValueError, np.linalg.LinAlgError):
                 pc1_full = np.zeros(numFrames)
                 pc2_full = np.zeros(numFrames)
 
