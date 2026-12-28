@@ -152,7 +152,8 @@ class PolyStrainMainWidget(QWidget):
             "2. Ensemble Binned Mean Profile  vs Distance",
             "3. Time Series: Volume Evolution  & Strains",
             "4. Lattice Breathing Phonon FFT Spectrum",
-            "5. True Strain Tensor & Polyhedron Rotation"
+            "5. True Strain Tensor & Polyhedron Rotation",
+            "6. Site Volume Correlation Heatmap"
         ])
         self.cb_plot_view.currentIndexChanged.connect(self.on_view_mode_changed)
         lay_top_ctrl.addWidget(self.cb_plot_view)
@@ -359,10 +360,13 @@ class PolyStrainMainWidget(QWidget):
         elif mode_idx == 3:
             ax = self.fig.add_subplot(111)
             PolyStrainPlotter.plot_breathing_fft(self.fig, ax, res)
-        else:
+        elif mode_idx == 4:
             ax_top = self.fig.add_subplot(211)
             ax_bot = self.fig.add_subplot(212)
             PolyStrainPlotter.plot_strain_tensor_and_rotation(self.fig, ax_top, ax_bot, res)
+        else:
+            ax = self.fig.add_subplot(111)
+            PolyStrainPlotter.plot_site_correlation_heatmap(self.fig, ax, res)
 
         self.fig.tight_layout()
         self.canvas.draw()
@@ -420,5 +424,15 @@ class PolyStrainMainWidget(QWidget):
                             pd['site_tensor_shear_mean'], pd['site_rotation_mean'])):
                         f.write(f"{pd.get('targetElem', 'Site')}#{s+1}\t"
                                 f"{shear_s * 100.0:.5f}\t{rot_s:.5f}\n")
+
+                if 'site_volume_corr' in pd:
+                    corr = np.asarray(pd['site_volume_corr'], dtype=float)
+                    f.write("\n--- Section 4: Site Volume Correlation Matrix ---\n")
+                    labels = [f"{pd.get('targetElem', 'Site')}#{i+1}"
+                              for i in range(corr.shape[0])]
+                    f.write("Site\\Site\t" + "\t".join(labels) + "\n")
+                    for i, row in enumerate(corr):
+                        f.write(labels[i] + "\t" + "\t".join(
+                            f"{x:.6f}" for x in row) + "\n")
 
             QMessageBox.information(self, "Success", "Polyhedral data matrices exported successfully!")

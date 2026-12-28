@@ -142,3 +142,13 @@ def test_site_kinetics_waiting_times_and_hop_vectors(qapp):
     assert result["residence_weibull_beta"] == 1.0
     assert result["hop_reversals"] == 0
     assert result["coincident_hop_pairs"] == 0
+    assert result["site_assignment_fraction"] == 1.0
+    assert result["mean_site_confidence"] == 1.0
+    assert np.allclose(result["site_transition_prob"], [[0.0, 1.0], [0.0, 1.0]])
+    assert np.isclose(result["site_mfpt_hops"][0, 1], 1.0)
+    assert np.isnan(result["site_mfpt_hops"][1, 0])
+    assert list(result["hop_cluster_sizes"]) == [1]
+    assert result["multi_hop_cluster_count"] == 0
+    assert result["bottleneck_site_t"].shape == (2, n_frames)
+    assert result["hop_bottleneck_radii"] == [0.0]
+    assert result["mean_bottleneck_at_hops"] == 0.0

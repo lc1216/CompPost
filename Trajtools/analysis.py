@@ -576,8 +576,9 @@ VOR_VOL_METRIC = "Voronoi: Mean Cell Volume (Å³)"
 VOR_FRAC_METRIC = "Voronoi: Dominant-Index Fraction"
 BOND_LENGTH_METRIC = "Coordination: Mean Bond Length (Å)"
 EXCHANGE_METRIC = "Bond Dynamics: Ligand Exchange per Site"
+NETWORK_CLUSTER_METRIC = "Network: Largest Cluster Fraction"
 METRICS = [RDF_METRIC, VOR_VOL_METRIC, VOR_FRAC_METRIC,
-           BOND_LENGTH_METRIC, EXCHANGE_METRIC]
+           BOND_LENGTH_METRIC, EXCHANGE_METRIC, NETWORK_CLUSTER_METRIC]
 
 
 def compute_order_evolution(trajectory, center_elem, ligand_filter, r_max, cancel_check=None):
@@ -632,7 +633,7 @@ def compute_frame_series(trajectory, metric, center_elem, ligand, r_cut, cancel_
                 coords, elements, cell, center_indices, target_mask,
                 r_min=0.1, r_max=r_cut, dr=0.05, sigma=0.0)
             values.append(float(payload["nr"][-1]) if payload else np.nan)
-        elif metric in (VOR_VOL_METRIC, VOR_FRAC_METRIC):
+        elif metric in (VOR_VOL_METRIC, VOR_FRAC_METRIC, NETWORK_CLUSTER_METRIC):
             payload = compute_voronoi(
                 coords, elements, cell, labels, center_indices, ligand, 0.01)
             results = payload["voronoi_results"] if payload else []
@@ -640,10 +641,36 @@ def compute_frame_series(trajectory, metric, center_elem, ligand, r_cut, cancel_
                 values.append(np.nan)
             elif metric == VOR_VOL_METRIC:
                 values.append(float(np.mean([r[2] for r in results])))
-            else:
+            elif metric == VOR_FRAC_METRIC:
                 idx_strings = [r[1] for r in results]
                 counts = Counter(idx_strings)
                 values.append(max(counts.values()) / len(idx_strings))
+            else:
+                adjacency = defaultdict(set)
+                for pair in payload.get("connectivity_pairs", []):
+                    a, b = pair[0], pair[1]
+                    adjacency[a].add(b)
+                    adjacency[b].add(a)
+                if not adjacency:
+                    values.append(0.0)
+                else:
+                    visited = set()
+                    largest = 0
+                    for node in adjacency:
+                        if node in visited:
+                            continue
+                        stack = [node]
+                        visited.add(node)
+                        size = 0
+                        while stack:
+                            cur = stack.pop()
+                            size += 1
+                            for nxt in adjacency[cur]:
+                                if nxt not in visited:
+                                    visited.add(nxt)
+                                    stack.append(nxt)
+                        largest = max(largest, size)
+                    values.append(largest / len(adjacency))
         elif metric in (BOND_LENGTH_METRIC, EXCHANGE_METRIC):
             cell = np.asarray(cell, dtype=float)
             inv_cell = np.linalg.inv(cell)

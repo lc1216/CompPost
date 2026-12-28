@@ -18,6 +18,57 @@ except ImportError:
     HAS_SCIPY_VORONOI = False
 
 
+def _transition_probability(matrix):
+    matrix = np.asarray(matrix, dtype=float)
+    n = matrix.shape[0]
+    prob = np.zeros((n, n), dtype=float)
+    for i in range(n):
+        row_sum = float(np.sum(matrix[i]))
+        if row_sum > 0:
+            prob[i] = matrix[i] / row_sum
+        else:
+            prob[i, i] = 1.0
+    return prob
+
+
+def _stationary_distribution(prob):
+    n = prob.shape[0]
+    if n == 0:
+        return np.zeros(0, dtype=float)
+    if n == 1 or np.allclose(prob, np.eye(n)):
+        return np.full(n, 1.0 / max(1, n))
+    try:
+        vals, vecs = np.linalg.eig(prob.T)
+        idx = int(np.argmin(np.abs(vals - 1.0)))
+        vec = np.real(vecs[:, idx])
+        vec = np.maximum(vec, 0.0)
+        total = float(np.sum(vec))
+        if total > 1e-12:
+            return vec / total
+    except np.linalg.LinAlgError:
+        pass
+    return np.full(n, 1.0 / max(1, n))
+
+
+def _mean_first_passage_hops(prob):
+    n = prob.shape[0]
+    out = np.full((n, n), np.nan, dtype=float)
+    if n == 0:
+        return out
+    out[np.arange(n), np.arange(n)] = 0.0
+    for target in range(n):
+        others = [i for i in range(n) if i != target]
+        if not others:
+            continue
+        q = prob[np.ix_(others, others)]
+        try:
+            m = np.linalg.solve(np.eye(len(others)) - q, np.ones(len(others)))
+            out[others, target] = m
+        except np.linalg.LinAlgError:
+            pass
+    return out
+
+
 class DynamicHopVoronoiWorker(ComputeWorker):
 
     result_contract = "HopTrack"
@@ -114,6 +165,7 @@ class DynamicHopVoronoiWorker(ComputeWorker):
             # 1. 稳态格点分配与跳跃事件识别
             self.progress.emit("📊 Tracking interstitial site hops and residence intervals...")
             site_assignments = np.zeros((numFrames, N_tgt), dtype=int)
+            nearest_site_dist = np.full((numFrames, N_tgt), np.nan)
             for f in range(numFrames):
                 if self.isInterruptionRequested():
                     return
@@ -125,7 +177,15 @@ class DynamicHopVoronoiWorker(ComputeWorker):
                     min_frac = minimum_image_fractional(diff_frac, cell)
                     dists = np.linalg.norm(min_frac @ cell, axis=1)
                     min_idx = int(np.argmin(dists))
+                    nearest_site_dist[f, i] = dists[min_idx]
                     site_assignments[f, i] = min_idx if dists[min_idx] <= r_site else -1
+            assigned_mask = site_assignments >= 0
+            site_assignment_fraction = float(np.mean(assigned_mask))
+            if np.any(assigned_mask) and r_site > 1e-12:
+                mean_site_confidence = float(np.mean(
+                    np.clip(1.0 - nearest_site_dist[assigned_mask] / r_site, 0.0, 1.0)))
+            else:
+                mean_site_confidence = 0.0
 
             hop_events = []
             residence_times = []
@@ -242,9 +302,10 @@ class DynamicHopVoronoiWorker(ComputeWorker):
 
             step_stride = max(1, numFrames // 100)
             sample_frames = list(range(0, numFrames, step_stride))
+            bottleneck_site_samples = np.full((len(sample_frames), N_tgt), np.nan)
 
             if HAS_SCIPY_VORONOI and N_tgt >= 4:
-                for f in sample_frames:
+                for sample_i, f in enumerate(sample_frames):
                     if self.isInterruptionRequested():
                         return
                     cell, _inv_cell = self._cell(f, cell_cache)
@@ -263,6 +324,7 @@ class DynamicHopVoronoiWorker(ComputeWorker):
 
                     frame_throats = []
                     for i_t in range(N_tgt):
+                        site_throats = []
                         c_idx = center_offset + i_t
                         r_idx = vor.point_region[c_idx]
                         v_indices = vor.regions[r_idx]
@@ -280,10 +342,15 @@ class DynamicHopVoronoiWorker(ComputeWorker):
                                 ) if len(poly_pts) >= 3 else 0.0
                                 if area > 0.05:
                                     n_p[len(ridge_verts)] += 1
-                                    frame_throats.append(np.sqrt(area / np.pi))
+                                    throat_r = float(np.sqrt(area / np.pi))
+                                    frame_throats.append(throat_r)
+                                    site_throats.append(throat_r)
 
                         idx_s = f"<{n_p[3]},{n_p[4]},{n_p[5]},{n_p[6]}>"
                         vor_index_timeline[idx_s][f] += 1
+                        if site_throats:
+                            bottleneck_site_samples[sample_i, i_t] = float(
+                                np.mean(site_throats))
 
                     if frame_throats:
                         bottleneck_radius_t[f] = np.mean(frame_throats)
@@ -292,6 +359,52 @@ class DynamicHopVoronoiWorker(ComputeWorker):
                     bottleneck_radius_t = np.interp(
                         np.arange(numFrames), sample_frames,
                         bottleneck_radius_t[sample_frames])
+
+            bottleneck_site_t = np.zeros((N_tgt, numFrames), dtype=float)
+            if HAS_SCIPY_VORONOI and N_tgt >= 4:
+                for i_t in range(N_tgt):
+                    vals = bottleneck_site_samples[:, i_t]
+                    finite = np.isfinite(vals)
+                    if not np.any(finite):
+                        continue
+                    if len(sample_frames) > 1:
+                        bottleneck_site_t[i_t] = np.interp(
+                            np.arange(numFrames), np.asarray(sample_frames)[finite],
+                            vals[finite])
+                    else:
+                        bottleneck_site_t[i_t, :] = vals[finite][0]
+
+            hop_bottleneck_radii = []
+            if hop_events:
+                for h in hop_events:
+                    frame_idx = (int(round(h[0] / dt_ps)) if dt_ps > 0 else 0)
+                    frame_idx = min(max(frame_idx, 0), max(0, numFrames - 1))
+                    hop_bottleneck_radii.append(float(bottleneck_radius_t[frame_idx]))
+            positive_bottlenecks = [v for v in hop_bottleneck_radii if v > 0]
+            mean_bottleneck_at_hops = (
+                float(np.mean(positive_bottlenecks)) if positive_bottlenecks else 0.0)
+
+            site_transition_prob = _transition_probability(hop_transition_matrix)
+            site_stationary = _stationary_distribution(site_transition_prob)
+            site_mfpt_hops = _mean_first_passage_hops(site_transition_prob)
+
+            hop_cluster_sizes = []
+            if hop_events:
+                sorted_times = np.sort(np.asarray([h[0] for h in hop_events], dtype=float))
+                current_size = 1
+                for t_prev, t_next in zip(sorted_times[:-1], sorted_times[1:]):
+                    if t_next - t_prev <= coincident_window_ps:
+                        current_size += 1
+                    else:
+                        hop_cluster_sizes.append(current_size)
+                        current_size = 1
+                hop_cluster_sizes.append(current_size)
+            hop_cluster_sizes = np.asarray(hop_cluster_sizes, dtype=int)
+            multi_hop_cluster_count = int(np.sum(hop_cluster_sizes >= 2))
+            max_hop_cluster_size = int(np.max(hop_cluster_sizes)) if hop_cluster_sizes.size else 0
+            hop_fraction_in_multi_clusters = (
+                float(np.sum(hop_cluster_sizes[hop_cluster_sizes >= 2]) / len(hop_events))
+                if hop_events else 0.0)
 
             unwrap_warning = format_ambiguity_warning(unwrap_diag)
             if unwrap_warning:
@@ -312,13 +425,25 @@ class DynamicHopVoronoiWorker(ComputeWorker):
                 'hop_reversals': int(hop_reversals),
                 'coincident_hop_pairs': int(coincident_hop_pairs),
                 'coincident_window_ps': float(coincident_window_ps),
+                'hop_cluster_sizes': hop_cluster_sizes,
+                'multi_hop_cluster_count': multi_hop_cluster_count,
+                'max_hop_cluster_size': max_hop_cluster_size,
+                'hop_fraction_in_multi_clusters': hop_fraction_in_multi_clusters,
+                'site_assignment_fraction': site_assignment_fraction,
+                'mean_site_confidence': mean_site_confidence,
                 'site_labels': [f'Site #{j+1}' for j in range(N_tgt)],
                 'site_occupancy': site_occupancy,
                 'site_mean_residence': site_mean_residence,
                 'site_arrivals': site_arrivals,
                 'site_departures': site_departures,
                 'site_transition_matrix': hop_transition_matrix,
+                'site_transition_prob': site_transition_prob,
+                'site_stationary': site_stationary,
+                'site_mfpt_hops': site_mfpt_hops,
                 'bottleneck_radius_t': bottleneck_radius_t,
+                'bottleneck_site_t': bottleneck_site_t,
+                'hop_bottleneck_radii': hop_bottleneck_radii,
+                'mean_bottleneck_at_hops': mean_bottleneck_at_hops,
                 'vor_index_timeline': dict(vor_index_timeline),
                 'targetElem': target_elem,
                 'N_tgt': N_tgt,

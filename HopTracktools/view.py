@@ -244,8 +244,12 @@ class HopTrackMainWidget(QWidget):
             f"Weibull β        : {weibull_beta:.3f}\n"
             f"Reversal Hops    : {res.get('hop_reversals', 0)}\n"
             f"Coincident Pairs : {res.get('coincident_hop_pairs', 0)}\n"
+            f"Multi-ion Clusters: {res.get('multi_hop_cluster_count', 0)}\n"
+            f"Site Assigned    : {res.get('site_assignment_fraction', 1.0) * 100.0:.1f} %\n"
+            f"Site Confidence  : {res.get('mean_site_confidence', 0.0):.3f}\n"
             f"Jump Freq. Γ     : {jump_freq:.3f} THz\n"
             f"Mean Bottleneck  : {mean_bottle:.3f} Å\n"
+            f"Bottleneck@Hops  : {res.get('mean_bottleneck_at_hops', 0.0):.3f} Å\n"
             f"Active Network   : {res['N_tgt']} sites\n"
             f"COM Drift Fix    : {res.get('metadata', {}).get('com_mode', 'None')}"
         )
@@ -337,6 +341,18 @@ class HopTrackMainWidget(QWidget):
                 for idx, h in enumerate(hops):
                     lbl = "Hopping Event" if idx == 0 else "_nolegend_"
                     ax.axvline(h[0], color='#f43f5e', alpha=0.5, lw=1.2, ls=':', label=lbl)
+                site_bottle = np.asarray(res.get('bottleneck_site_t', []), dtype=float)
+                if site_bottle.ndim == 2 and site_bottle.size:
+                    site_bottle = site_bottle.copy()
+                    site_bottle[site_bottle <= 0] = np.nan
+                    if np.any(np.isfinite(site_bottle)):
+                        lo = np.nanmin(site_bottle, axis=0)
+                        hi = np.nanmax(site_bottle, axis=0)
+                        valid_range = np.isfinite(lo) & np.isfinite(hi)
+                        if np.any(valid_range):
+                            ax.fill_between(
+                                t[valid_range], lo[valid_range], hi[valid_range],
+                                color='#10b981', alpha=0.15, label='Per-site range')
 
             ax.set_title(f"Dynamic Voronoi Bottleneck Throat Breathing [{res['targetElem']}]", fontsize=11, fontweight='bold')
             ax.set_xlabel("Time (ps)", fontsize=9.5)
@@ -478,5 +494,37 @@ class HopTrackMainWidget(QWidget):
                         zip(res.get('hop_events', []), vectors)):
                     f.write(f"{idx+1}\t{t_val:.6f}\t{ion}\t{fs}\t{ts}\t"
                             f"{vec[0]:.6f}\t{vec[1]:.6f}\t{vec[2]:.6f}\n")
+
+                labels = res.get('site_labels', [])
+                prob = res.get('site_transition_prob')
+                if prob is not None and len(labels):
+                    f.write("\n--- Section 7: Site Transition Probability Matrix ---\n")
+                    f.write("From\\To\t" + "\t".join(labels) + "\n")
+                    for i, row in enumerate(prob):
+                        f.write(labels[i] + "\t" + "\t".join(f"{x:.6f}" for x in row) + "\n")
+                    f.write("\nStationary_Probability\n")
+                    for lab, val in zip(labels, res.get('site_stationary', [])):
+                        f.write(f"{lab}\t{val:.6f}\n")
+                    mfpt = res.get('site_mfpt_hops')
+                    if mfpt is not None:
+                        f.write("\nMean First Passage Time (hops)\n")
+                        f.write("From\\To\t" + "\t".join(labels) + "\n")
+                        for i, row in enumerate(mfpt):
+                            f.write(labels[i] + "\t" + "\t".join(
+                                ("nan" if not np.isfinite(x) else f"{x:.4f}") for x in row) + "\n")
+
+                f.write("\n--- Section 8: Hop Temporal Clusters ---\n")
+                f.write(f"Coincident window(ps)\t{res.get('coincident_window_ps', 0.0):.6f}\n")
+                f.write(f"Multi-ion hop clusters\t{res.get('multi_hop_cluster_count', 0)}\n")
+                f.write(f"Max cluster size\t{res.get('max_hop_cluster_size', 0)}\n")
+                f.write(f"Fraction of hops in multi-hop clusters\t"
+                        f"{res.get('hop_fraction_in_multi_clusters', 0.0):.6f}\n")
+                sizes = res.get('hop_cluster_sizes', [])
+                f.write("Cluster_Sizes\t" + "\t".join(str(int(x)) for x in sizes) + "\n")
+
+                f.write("\n--- Section 9: Hop-Event Bottleneck Radii ---\n")
+                f.write("Hop_Index\tBottleneck_Radius(A)\n")
+                for idx, r_val in enumerate(res.get('hop_bottleneck_radii', [])):
+                    f.write(f"{idx+1}\t{r_val:.6f}\n")
 
             QMessageBox.information(self, "Success", "Hopping and Voronoi report exported successfully!")

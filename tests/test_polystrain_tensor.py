@@ -92,3 +92,13 @@ def test_strain_tensor_plot_draws_strain_and_rotation():
     PolyStrainPlotter.plot_strain_tensor_and_rotation(fig, ax_top, ax_bot, res)
     assert len(ax_top.lines) >= 2
     assert len(ax_bot.lines) >= 1
+
+
+def test_site_correlation_heatmap_graceful_for_single_site():
+    from matplotlib.figure import Figure
+    from PolyStraintools.plots import PolyStrainPlotter
+
+    fig = Figure()
+    ax = fig.add_subplot(111)
+    PolyStrainPlotter.plot_site_correlation_heatmap(fig, ax, {"site_volume_corr": np.eye(1)})
+    assert ax.images, "expected one heatmap image"

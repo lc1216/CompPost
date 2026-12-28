@@ -148,58 +148,22 @@ class PolyStrainWorker(ComputeWorker):
                     c_pos = rawCartAll[f, c_global_idx, :]
                     c_frac = c_pos @ invL
 
-                    ref_vecs = ref_vectors[c_local_idx]
-                    ref_ligs = ref_ligands[c_local_idx]
-                    if ref_vecs is not None and len(ref_ligs) >= 3:
-                        try:
-                            curr_vecs = []
-                            for l_idx in ref_ligs:
-                                l_frac = rawCartAll[f, l_idx, :] @ invL
-                                delta_f = minimum_image_fractional(l_frac - c_frac, L)
-                                curr_vecs.append(delta_f @ L)
-                            curr_vecs = np.asarray(curr_vecs, dtype=float)
-                            if (np.linalg.matrix_rank(ref_vecs) >= 3
-                                    and np.linalg.matrix_rank(curr_vecs) >= 3):
-                                F = (np.linalg.pinv(ref_vecs) @ curr_vecs).T
-                                J = float(np.linalg.det(F))
-                                tensor_J_all[f, c_local_idx] = J
-                                tensor_vol_strain_all[f, c_local_idx] = J - 1.0
-                                C = F.T @ F
-                                eigvals = np.linalg.eigvalsh(C)
-                                stretches = np.sqrt(np.maximum(eigvals, 0.0))
-                                eng = stretches - 1.0
-                                tensor_principal_all[f, c_local_idx] = np.sort(eng)[::-1]
-                                tensor_shear_all[f, c_local_idx] = np.sqrt(max(
-                                    0.0,
-                                    np.sum(eng ** 2) - np.sum(eng) ** 2 / 3.0))
-                                U, _sing, Vt = np.linalg.svd(F)
-                                R = U @ Vt
-                                if np.linalg.det(R) < 0:
-                                    U[:, -1] *= -1
-                                    R = U @ Vt
-                                rotation_angle_all[f, c_local_idx] = np.degrees(
-                                    np.arccos(np.clip((np.trace(R) - 1.0) / 2.0, -1.0, 1.0)))
-                                residual = curr_vecs - ref_vecs @ F.T
-                                ref_scale = float(np.mean(np.linalg.norm(ref_vecs, axis=1)))
-                                if ref_scale > 1e-12:
-                                    non_affine_all[f, c_local_idx] = float(
-                                        np.sqrt(np.mean(np.sum(residual ** 2, axis=1)))
-                                        / ref_scale)
-                        except (np.linalg.LinAlgError, ValueError, FloatingPointError):
-                            strain_failure_count += 1
-                    
                     cluster_pts = []
                     bond_dists = []
                     bond_vecs = []
+                    all_vectors = {}
+                    bonded_ligands = set()
                     for l_idx in ligandIndices:
                         l_frac = rawCartAll[f, l_idx, :] @ invL
                         delta_f = minimum_image_fractional(l_frac - c_frac, L)
                         cart_vec = delta_f @ L
+                        all_vectors[l_idx] = cart_vec
                         dist = np.linalg.norm(cart_vec)
                         if dist <= poly_cutoff:
                             cluster_pts.append(c_pos + cart_vec)
                             bond_dists.append(dist)
                             bond_vecs.append(cart_vec)
+                            bonded_ligands.add(l_idx)
 
                     cn = len(cluster_pts)
                     cn_all[f, c_local_idx] = cn
@@ -215,6 +179,50 @@ class PolyStrainWorker(ComputeWorker):
                             bond_angle_std_all[f, c_local_idx] = float(np.std(angles))
                             bond_length_mean_all[f, c_local_idx] = float(
                                 np.mean(norms[valid_norm]))
+
+                    # Deformation gradient using reference/current ligands that
+                    # remain bonded in both frames (tolerates ligand exchange).
+                    ref_vecs = ref_vectors[c_local_idx]
+                    ref_ligs = ref_ligands[c_local_idx]
+                    if ref_vecs is not None and len(ref_ligs) >= 3:
+                        ref_index = {l_idx: k for k, l_idx in enumerate(ref_ligs)}
+                        common = [l_idx for l_idx in ref_ligs if l_idx in bonded_ligands]
+                        if len(common) >= 3:
+                            try:
+                                ref_common = ref_vecs[[ref_index[l_idx] for l_idx in common]]
+                                curr_common = np.asarray(
+                                    [all_vectors[l_idx] for l_idx in common], dtype=float)
+                                if (np.linalg.matrix_rank(ref_common) >= 3
+                                        and np.linalg.matrix_rank(curr_common) >= 3):
+                                    F = (np.linalg.pinv(ref_common) @ curr_common).T
+                                    J = float(np.linalg.det(F))
+                                    tensor_J_all[f, c_local_idx] = J
+                                    tensor_vol_strain_all[f, c_local_idx] = J - 1.0
+                                    C = F.T @ F
+                                    eigvals = np.linalg.eigvalsh(C)
+                                    stretches = np.sqrt(np.maximum(eigvals, 0.0))
+                                    eng = stretches - 1.0
+                                    tensor_principal_all[f, c_local_idx] = np.sort(eng)[::-1]
+                                    tensor_shear_all[f, c_local_idx] = np.sqrt(max(
+                                        0.0,
+                                        np.sum(eng ** 2) - np.sum(eng) ** 2 / 3.0))
+                                    U, _sing, Vt = np.linalg.svd(F)
+                                    R = U @ Vt
+                                    if np.linalg.det(R) < 0:
+                                        U[:, -1] *= -1
+                                        R = U @ Vt
+                                    rotation_angle_all[f, c_local_idx] = np.degrees(
+                                        np.arccos(np.clip(
+                                            (np.trace(R) - 1.0) / 2.0, -1.0, 1.0)))
+                                    residual = curr_common - ref_common @ F.T
+                                    ref_scale = float(np.mean(
+                                        np.linalg.norm(ref_common, axis=1)))
+                                    if ref_scale > 1e-12:
+                                        non_affine_all[f, c_local_idx] = float(
+                                            np.sqrt(np.mean(np.sum(residual ** 2, axis=1)))
+                                            / ref_scale)
+                            except (np.linalg.LinAlgError, ValueError, FloatingPointError):
+                                strain_failure_count += 1
                     
                     if cn >= 4 and HAS_HULL:
                         try:

@@ -181,6 +181,29 @@ class PolyStrainPlotter:
             ax_bot.legend(loc='best', fontsize=8)
 
     @staticmethod
+    def plot_site_correlation_heatmap(fig, ax, res):
+        """6. Plot per-site polyhedral-volume Pearson correlation matrix."""
+        corr = np.asarray(res.get('site_volume_corr', []), dtype=float)
+        if corr.ndim == 2 and corr.shape[0] > 0:
+            image = ax.imshow(corr, vmin=-1.0, vmax=1.0, cmap='coolwarm', origin='lower')
+            fig.colorbar(image, ax=ax, label='Pearson R')
+            labels = [f"{res.get('targetElem', 'Site')}#{i+1}"
+                      for i in range(corr.shape[0])]
+            ticks = np.arange(corr.shape[0])
+            ax.set_xticks(ticks)
+            ax.set_yticks(ticks)
+            ax.set_xticklabels(labels, rotation=45, ha='right', fontsize=7)
+            ax.set_yticklabels(labels, fontsize=7)
+            mean_corr = res.get('mean_inter_site_corr', 0.0)
+            ax.set_title(f"Site Volume Correlation (mean off-diagonal R = {mean_corr:.3f})")
+        else:
+            ax.text(0.5, 0.5, "No Site Correlation Matrix",
+                    ha='center', va='center', transform=ax.transAxes, color='gray')
+            ax.set_title("Site Volume Correlation")
+        ax.set_xlabel("Site ID")
+        ax.set_ylabel("Site ID")
+
+    @staticmethod
     def plot_breathing_fft(fig, ax, res):
         """4. 绘制多面体呼吸频域 FFT 谱"""
         elem = res['targetElem']
