@@ -185,26 +185,49 @@ def compute_rdf(coords, elements, cell, center_indices, target_mask,
     return {"r_grid": r_grid, "gr": gr, "nr": nr}
 
 
+def mean_coordination_number(coords, cell, center_indices, ligand_indices,
+                             r_min, r_max, cancel_check=None):
+    """直接统计截断半径内的平均配位数，不构建 RDF 直方图。"""
+    coords = np.asarray(coords, dtype=float)
+    cell = np.asarray(cell, dtype=float)
+    ligand_indices = np.asarray(ligand_indices, dtype=int)
+    inv_cell = np.linalg.inv(cell)
+    total = 0
+    for c_idx in center_indices:
+        check_cancel(cancel_check)
+        others = ligand_indices[ligand_indices != c_idx]
+        if len(others) == 0:
+            continue
+        delta_f = minimum_image_fractional(
+            coords[others] @ inv_cell - coords[c_idx] @ inv_cell, cell)
+        dists = np.linalg.norm(delta_f @ cell, axis=1)
+        total += int(np.count_nonzero((dists >= r_min) & (dists <= r_max)))
+    if len(center_indices) == 0:
+        return np.nan
+    return total / float(len(center_indices))
+
+
 # ---------------------------------------------------------------------------
 # Voronoi
 # ---------------------------------------------------------------------------
 def compute_voronoi(coords, elements, cell, atom_labels, center_indices,
-                    l_filter, a_min, cancel_check=None):
-    """构建 3x3x3 超胞，求解中心胞原子的 Voronoi 拓扑与连通网络。"""
+                    l_filter, a_min, cancel_check=None, *,
+                    compute_volume=True, compute_topology=True,
+                    collect_connectivity=True):
+    """构建 3x3x3 超胞，求解中心胞原子的 Voronoi 拓扑与连通网络。
+
+    逐帧分析只需要体积或只需要拓扑指数时，可通过关键字开关跳过无用的
+    ConvexHull / 面统计；默认值保持静态 Voronoi 标签页的完整输出。
+    """
+    coords = np.asarray(coords, dtype=float)
+    cell = np.asarray(cell, dtype=float)
     N_orig = len(coords)
-    super_pts = []
-    orig_indices = []
-
-    for ix in [-1, 0, 1]:
-        for iy in [-1, 0, 1]:
-            for iz in [-1, 0, 1]:
-                shift = ix * cell[0] + iy * cell[1] + iz * cell[2]
-                for idx, c in enumerate(coords):
-                    super_pts.append(c + shift)
-                    orig_indices.append(idx)
-
-    super_pts = np.array(super_pts)
-    orig_indices = np.array(orig_indices)
+    shifts = np.array([
+        ix * cell[0] + iy * cell[1] + iz * cell[2]
+        for ix in (-1, 0, 1) for iy in (-1, 0, 1) for iz in (-1, 0, 1)
+    ], dtype=float)
+    super_pts = (coords[None, :, :] + shifts[:, None, :]).reshape(-1, 3)
+    orig_indices = np.tile(np.arange(N_orig), len(shifts))
 
     vor = Voronoi(super_pts)
 
@@ -213,6 +236,18 @@ def compute_voronoi(coords, elements, cell, atom_labels, center_indices,
     index_histogram = defaultdict(int)
     vols_list = []
     failed_hulls = 0
+    need_facets = compute_topology or collect_connectivity
+
+    # 预先把棱按端点归组。若对每个中心都遍历全部棱，复杂体系会发生
+    # O(n_centers * n_ridges) 的全表扫描；这是逐帧/静态 Voronoi 的主要热点。
+    ridges_by_point = defaultdict(list)
+    if need_facets:
+        for ridge_pts, ridge_verts in zip(vor.ridge_points, vor.ridge_vertices):
+            if -1 in ridge_verts:
+                continue
+            p0, p1 = int(ridge_pts[0]), int(ridge_pts[1])
+            ridges_by_point[p0].append((p1, ridge_verts))
+            ridges_by_point[p1].append((p0, ridge_verts))
 
     # 中心胞原子的全局索引区间在原点偏移段 (ix=0, iy=0, iz=0)
     center_block_offset = 13 * N_orig  # 3x3x3 中间第 14 个块为原点晶胞
@@ -230,19 +265,19 @@ def compute_voronoi(coords, elements, cell, atom_labels, center_indices,
 
         cell_verts = vor.vertices[vert_indices]
 
-        try:
-            vor_vol = ConvexHull(cell_verts).volume
-        except Exception:
-            vor_vol = 0.0
-            failed_hulls += 1
+        vor_vol = 0.0
+        if compute_volume:
+            try:
+                vor_vol = ConvexHull(cell_verts).volume
+            except Exception:
+                failed_hulls += 1
 
         n_poly = defaultdict(int)
         valid_facets = 0
         tot_surface_area = 0.0
 
-        for ridge_pts, ridge_verts in zip(vor.ridge_points, vor.ridge_vertices):
-            if c_global_idx in ridge_pts and -1 not in ridge_verts:
-                other_pt = ridge_pts[0] if ridge_pts[1] == c_global_idx else ridge_pts[1]
+        if need_facets:
+            for other_pt, ridge_verts in ridges_by_point.get(c_global_idx, ()):
                 other_orig_idx = orig_indices[other_pt]
                 other_elem = elements[other_orig_idx]
 
@@ -253,19 +288,25 @@ def compute_voronoi(coords, elements, cell, atom_labels, center_indices,
                 facet_area = calculate_polygon_area_3d(poly_pts)
 
                 if facet_area >= a_min:
-                    valid_facets += 1
-                    tot_surface_area += facet_area
-                    n_poly[len(ridge_verts)] += 1
+                    if compute_topology:
+                        valid_facets += 1
+                        tot_surface_area += facet_area
+                        n_poly[len(ridge_verts)] += 1
+                    if collect_connectivity:
+                        inter_dist = np.linalg.norm(
+                            super_pts[c_global_idx] - super_pts[other_pt])
+                        connectivity_pairs.append((
+                            c_label, atom_labels[other_orig_idx],
+                            "Face-Sharing (FS)", facet_area, inter_dist,
+                        ))
 
-                    inter_dist = np.linalg.norm(super_pts[c_global_idx] - super_pts[other_pt])
-                    connectivity_pairs.append((
-                        c_label, atom_labels[other_orig_idx], "Face-Sharing (FS)",
-                        facet_area, inter_dist,
-                    ))
-
-        index_str = f"<{n_poly[3]},{n_poly[4]},{n_poly[5]},{n_poly[6]}>"
-        voronoi_results.append((c_label, index_str, vor_vol, valid_facets, tot_surface_area))
-        index_histogram[index_str] += 1
+        if compute_topology:
+            index_str = f"<{n_poly[3]},{n_poly[4]},{n_poly[5]},{n_poly[6]}>"
+            index_histogram[index_str] += 1
+        else:
+            index_str = ""
+        voronoi_results.append(
+            (c_label, index_str, vor_vol, valid_facets, tot_surface_area))
         if vor_vol > 0:
             vols_list.append(vor_vol)
 
@@ -571,14 +612,15 @@ def extract_polyhedra(coords, elements, cell, atom_labels, c_elem, l_elem_filter
 # ---------------------------------------------------------------------------
 # 逐帧演化
 # ---------------------------------------------------------------------------
-RDF_METRIC = "RDF: Coordination N(r_cut)"
+RDF_METRIC = "RDF: Mean Coordination N(r_cut)"
 VOR_VOL_METRIC = "Voronoi: Mean Cell Volume (Å³)"
 VOR_FRAC_METRIC = "Voronoi: Dominant-Index Fraction"
 BOND_LENGTH_METRIC = "Coordination: Mean Bond Length (Å)"
 EXCHANGE_METRIC = "Bond Dynamics: Ligand Exchange per Site"
-NETWORK_CLUSTER_METRIC = "Network: Largest Cluster Fraction"
-METRICS = [RDF_METRIC, VOR_VOL_METRIC, VOR_FRAC_METRIC,
-           BOND_LENGTH_METRIC, EXCHANGE_METRIC, NETWORK_CLUSTER_METRIC]
+NETWORK_CLUSTER_METRIC = "Network: Largest Shared-Ligand Cluster Fraction"
+VORONOI_METRICS = (VOR_VOL_METRIC, VOR_FRAC_METRIC)
+METRICS = [RDF_METRIC, BOND_LENGTH_METRIC, EXCHANGE_METRIC,
+           NETWORK_CLUSTER_METRIC, VOR_VOL_METRIC, VOR_FRAC_METRIC]
 
 
 def compute_order_evolution(trajectory, center_elem, ligand_filter, r_max, cancel_check=None):
@@ -614,7 +656,68 @@ def compute_order_evolution(trajectory, center_elem, ligand_filter, r_max, cance
     }
 
 
-def compute_frame_series(trajectory, metric, center_elem, ligand, r_cut, cancel_check=None):
+def _coordination_shells(coords, cell, center_indices, ligand_indices,
+                         r_cut, cancel_check=None):
+    """返回每帧各中心原子的配体壳层与平均键长统计。"""
+    coords = np.asarray(coords, dtype=float)
+    cell = np.asarray(cell, dtype=float)
+    inv_cell = np.linalg.inv(cell)
+    center_fracs = coords[center_indices] @ inv_cell
+    shells = []
+    bond_sum, bond_count = 0.0, 0
+    for local_i, c_idx in enumerate(center_indices):
+        check_cancel(cancel_check)
+        others = ligand_indices[ligand_indices != c_idx]
+        if len(others) == 0:
+            shells.append(frozenset())
+            continue
+        delta_f = minimum_image_fractional(
+            coords[others] @ inv_cell - center_fracs[local_i], cell)
+        dists = np.linalg.norm(delta_f @ cell, axis=1)
+        mask = (dists >= 0.1) & (dists <= r_cut)
+        shells.append(frozenset(int(x) for x in others[mask]))
+        bond_sum += float(np.sum(dists[mask]))
+        bond_count += int(np.count_nonzero(mask))
+    return shells, bond_sum, bond_count
+
+
+def _largest_shared_ligand_cluster_fraction(shells):
+    """中心多面体共享配体图的连通团簇：最大团簇节点数 / 中心节点数。"""
+    n_centers = len(shells)
+    if n_centers == 0:
+        return np.nan
+    if n_centers == 1:
+        return 1.0
+
+    ligand_to_centers = defaultdict(list)
+    for c_idx, shell in enumerate(shells):
+        for ligand_idx in shell:
+            ligand_to_centers[ligand_idx].append(c_idx)
+
+    parent = list(range(n_centers))
+    sizes = [1] * n_centers
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for centers in ligand_to_centers.values():
+        if len(centers) < 2:
+            continue
+        root = find(centers[0])
+        for other in centers[1:]:
+            other_root = find(other)
+            if other_root == root:
+                continue
+            parent[other_root] = root
+            sizes[root] += sizes[other_root]
+    return max(sizes) / float(n_centers)
+
+
+def compute_frame_series(trajectory, metric, center_elem, ligand, r_cut,
+                         cancel_check=None, frame_stride=1):
     """逐帧计算所选 RDF / Voronoi / 键长 / 配体交换指标。"""
     elements, labels = trajectory.symbols_and_labels()
     center_indices = list(np.where(elements == center_elem)[0])
@@ -623,85 +726,79 @@ def compute_frame_series(trajectory, metric, center_elem, ligand, r_cut, cancel_
 
     target_mask = (np.ones(len(elements), dtype=bool) if ligand == "All"
                    else (elements == ligand))
+    ligand_indices = np.where(target_mask)[0]
 
     values = []
     prev_shells = None
-    for _i, cell, _els, coords in trajectory.iter_frames():
+    try:
+        frame_stride = int(frame_stride)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("frame_stride 必须为正整数") from exc
+    if frame_stride < 1:
+        raise ValueError("frame_stride 必须为正整数")
+
+    steps = trajectory.steps
+    frame_indices = np.arange(0, len(steps), frame_stride, dtype=int)
+    sampled_index_set = set(int(i) for i in frame_indices)
+    if hasattr(trajectory, "cell_of") and hasattr(trajectory, "coords_of"):
+        # 只解析被采样的帧，跳过的帧连坐标行都不读取。
+        frame_iter = (
+            (int(i), trajectory.cell_of(int(i)), trajectory.coords_of(int(i)))
+            for i in frame_indices
+        )
+    else:
+        # 兼容测试或其他轻量轨迹适配器：它们只实现了 iter_frames。
+        frame_iter = (
+            (i, cell, coords)
+            for i, cell, _els, coords in trajectory.iter_frames()
+            if i in sampled_index_set
+        )
+    sampled_steps = []
+    for i, cell, coords in frame_iter:
         check_cancel(cancel_check)
+        sampled_steps.append(steps[i])
+        cell = np.asarray(cell, dtype=float)
+        coords = np.asarray(coords, dtype=float)
         if metric == RDF_METRIC:
-            payload = compute_rdf(
-                coords, elements, cell, center_indices, target_mask,
-                r_min=0.1, r_max=r_cut, dr=0.05, sigma=0.0)
-            values.append(float(payload["nr"][-1]) if payload else np.nan)
-        elif metric in (VOR_VOL_METRIC, VOR_FRAC_METRIC, NETWORK_CLUSTER_METRIC):
+            values.append(mean_coordination_number(
+                coords, cell, center_indices, ligand_indices,
+                r_min=0.1, r_max=r_cut, cancel_check=cancel_check))
+        elif metric in VORONOI_METRICS:
             payload = compute_voronoi(
-                coords, elements, cell, labels, center_indices, ligand, 0.01)
+                coords, elements, cell, labels, center_indices, "All Elements", 0.01,
+                cancel_check=cancel_check,
+                compute_volume=(metric == VOR_VOL_METRIC),
+                compute_topology=(metric == VOR_FRAC_METRIC),
+                collect_connectivity=False)
             results = payload["voronoi_results"] if payload else []
             if not results:
                 values.append(np.nan)
             elif metric == VOR_VOL_METRIC:
                 values.append(float(np.mean([r[2] for r in results])))
-            elif metric == VOR_FRAC_METRIC:
+            else:
                 idx_strings = [r[1] for r in results]
                 counts = Counter(idx_strings)
                 values.append(max(counts.values()) / len(idx_strings))
-            else:
-                adjacency = defaultdict(set)
-                for pair in payload.get("connectivity_pairs", []):
-                    a, b = pair[0], pair[1]
-                    adjacency[a].add(b)
-                    adjacency[b].add(a)
-                if not adjacency:
-                    values.append(0.0)
-                else:
-                    visited = set()
-                    largest = 0
-                    for node in adjacency:
-                        if node in visited:
-                            continue
-                        stack = [node]
-                        visited.add(node)
-                        size = 0
-                        while stack:
-                            cur = stack.pop()
-                            size += 1
-                            for nxt in adjacency[cur]:
-                                if nxt not in visited:
-                                    visited.add(nxt)
-                                    stack.append(nxt)
-                        largest = max(largest, size)
-                    values.append(largest / len(adjacency))
-        elif metric in (BOND_LENGTH_METRIC, EXCHANGE_METRIC):
-            cell = np.asarray(cell, dtype=float)
-            inv_cell = np.linalg.inv(cell)
-            ligand_indices = np.where(target_mask)[0]
-            center_fracs = coords[center_indices] @ inv_cell
-            frame_shells = []
-            bond_sum, bond_count = 0.0, 0
-            for local_i, c_idx in enumerate(center_indices):
-                others = ligand_indices[ligand_indices != c_idx]
-                if len(others) == 0:
-                    frame_shells.append(frozenset())
-                    continue
-                delta_f = minimum_image_fractional(
-                    coords[others] @ inv_cell - center_fracs[local_i], cell)
-                dists = np.linalg.norm(delta_f @ cell, axis=1)
-                mask = (dists >= 0.1) & (dists <= r_cut)
-                selected = others[mask]
-                frame_shells.append(frozenset(int(x) for x in selected))
-                bond_sum += float(np.sum(dists[mask]))
-                bond_count += int(np.sum(mask))
+        elif metric in (BOND_LENGTH_METRIC, EXCHANGE_METRIC, NETWORK_CLUSTER_METRIC):
+            frame_shells, bond_sum, bond_count = _coordination_shells(
+                coords, cell, center_indices, ligand_indices, r_cut,
+                cancel_check=cancel_check)
             if metric == BOND_LENGTH_METRIC:
                 values.append(bond_sum / bond_count if bond_count else np.nan)
-            else:
+            elif metric == EXCHANGE_METRIC:
                 if prev_shells is None:
                     values.append(0.0)
                 else:
                     changes = sum(
                         len(curr ^ prev)
                         for curr, prev in zip(frame_shells, prev_shells))
-                    values.append(changes / max(1, len(center_indices)))
+                    # 采样步长为 N 时，变化是两个采样帧之间的累计值；
+                    # 除以 N 使其仍表示“每个原始存储帧间隔”的平均交换数。
+                    values.append(changes / max(1, len(center_indices) * frame_stride))
                 prev_shells = frame_shells
+            else:
+                values.append(
+                    _largest_shared_ligand_cluster_fraction(frame_shells))
         else:
             raise ValueError(f"未知指标 {metric!r}")
 
@@ -709,6 +806,10 @@ def compute_frame_series(trajectory, metric, center_elem, ligand, r_cut, cancel_
         "y": np.asarray(values, dtype=float),
         "metric": metric,
         "center": center_elem,
-        "ligand": ligand,
+        "ligand": "All" if metric in VORONOI_METRICS else ligand,
         "n_sites": len(center_indices),
+        "frame_indices": frame_indices,
+        "steps": sampled_steps,
+        "frame_stride": frame_stride,
+        "n_frames_total": len(steps),
     }

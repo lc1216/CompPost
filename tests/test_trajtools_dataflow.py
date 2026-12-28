@@ -184,7 +184,7 @@ def test_dialog_set_trajectory_populates_static_and_evolution_tabs(qapp):
         assert dlg.tab_frame_evolution.trajectory is traj
         assert dlg.tab_evolution.btn_calc.isEnabled()
         assert dlg.tab_frame_evolution.btn_calc.isEnabled()
-        assert dlg.tab_frame_evolution.lbl_metrics.text() == (
+        assert dlg.tab_frame_evolution.lbl_metrics.text().startswith(
             'Trajectory: 2 aligned frames.')
         for metric in (BOND_LENGTH_METRIC, EXCHANGE_METRIC, NETWORK_CLUSTER_METRIC):
             assert dlg.tab_frame_evolution.cb_metric.findText(metric) != -1

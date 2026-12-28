@@ -61,7 +61,7 @@ class NeighborStatsDialog(QDialog):
         self.tabs.addTab(self.tab_connectivity, "🔗 Polyhedral Connectivity (CS/ES/FS)")
         self.tabs.addTab(self.tab_extract, "✂️ Cluster Extraction Hub")
         self.tabs.addTab(self.tab_evolution, "📈 Order Evolution (q4/q6 vs Frame)")
-        self.tabs.addTab(self.tab_frame_evolution, "📉 RDF/Voronoi Evolution")
+        self.tabs.addTab(self.tab_frame_evolution, "📉 Frame-wise Evolution")
         main_layout.addWidget(self.tabs)
 
         if self.poscar_lines:

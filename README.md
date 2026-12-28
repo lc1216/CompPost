@@ -58,7 +58,7 @@ CompPost/
 │   ├── tab_steinhardt.py     # Steinhardt 取向序参量 q4/q6 与相分类
 │   ├── tab_connectivity.py   # 多面体顶点/棱/面共享连通网络 (CS/ES/FS)
 │   ├── tab_order_evolution.py# 逐帧 q4/q6 演化时序（依赖 trajectory 通道）
-│   ├── tab_frame_evolution.py# 逐帧 RDF 配位数 / Voronoi / 平均键长 / 配体交换率
+│   ├── tab_frame_evolution.py# 逐帧配位/Voronoi/键长/交换/共享配体网络，支持采样步长
 │   ├── trajectory.py         # 轨迹数据通道：XYZ 帧 + 晶格的逐帧惰性访问
 │   ├── compute_worker.py     # 通用后台计算 worker（纯函数 + result/error 信号）
 │   └── utils.py              # 内置 POSCAR/CIF/XYZ 结构读写引擎
