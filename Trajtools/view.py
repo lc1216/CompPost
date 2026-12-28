@@ -22,7 +22,7 @@ from Trajtools.tab_frame_evolution import Tab_FrameEvolution
 from Trajtools.trajectory import build_trajectory
 
 class NeighborStatsDialog(QDialog):
-    def __init__(self, parent, poscar_lines=None):
+    def __init__(self, parent, poscar_lines=None, source_name="Main Preview Cache"):
         super().__init__(parent)
         self.setWindowTitle("Advanced Structure & Polyhedral Suite")
         self.resize(1380, 900) 
@@ -65,14 +65,15 @@ class NeighborStatsDialog(QDialog):
         main_layout.addWidget(self.tabs)
 
         if self.poscar_lines:
-            self._process_lines(source_name="Main Preview Cache", filepath=None)
+            self._process_lines(source_name=source_name, filepath=None)
 
     def load_external_poscar(self):
         fname, _ = QFileDialog.getOpenFileName(self, "Select Structure File", "", "Structure Files (*.vasp *.cif POSCAR* CONTCAR*);;All Files (*)")
         if not fname: return
         try:
-            self._process_lines(source_name=os.path.basename(fname), filepath=fname)
-            QMessageBox.information(self, "Success", f"Successfully parsed: {os.path.basename(fname)}")
+            if self._process_lines(source_name=os.path.basename(fname), filepath=fname):
+                QMessageBox.information(
+                    self, "Success", f"Successfully parsed: {os.path.basename(fname)}")
         except Exception as e:
             QMessageBox.critical(self, "Error", f"Failed to parse structure:\n{e}")
 
@@ -85,28 +86,59 @@ class NeighborStatsDialog(QDialog):
                 self.coords = pdata['coords']
             elif filepath:
                 self.cell, self.elements, self.coords = TrajParser.universal_read_structure(filepath)
+            else:
+                return False
         except Exception as e:
             QMessageBox.critical(self, "Error", f"Parsing failed:\n{e}")
-            return
-            
-        if self.cell is not None:
-            self.atom_labels = []
-            counters = {}
-            for el in self.elements:
-                counters[el] = counters.get(el, 0) + 1
-                self.atom_labels.append(f"{el}{counters[el]}")
+            return False
 
-            self.tab_rdf.update_data(self.cell, self.elements, self.coords, self.atom_labels)
-            self.tab_coord.update_data(self.cell, self.elements, self.coords, self.atom_labels)
-            self.tab_strain.update_data(self.cell, self.elements, self.coords, self.atom_labels)
-            self.tab_voronoi.update_data(self.cell, self.elements, self.coords, self.atom_labels)
-            self.tab_steinhardt.update_data(self.cell, self.elements, self.coords, self.atom_labels)
-            self.tab_connectivity.update_data(self.cell, self.elements, self.coords, self.atom_labels)
-            self.tab_extract.update_data(self.cell, self.elements, self.coords, self.atom_labels)
-            self.lbl_status.setText(f"Source: {source_name} ({len(self.elements)} atoms)")
+        if self.cell is None:
+            return False
+        self._apply_structure(self.cell, self.elements, self.coords, source_name)
+        return True
+
+    def _apply_structure(self, cell, elements, coords, source_name):
+        """把单帧结构写入所有静态分析 tab，并更新状态栏。"""
+        self.cell = np.asarray(cell, dtype=float)
+        self.elements = np.asarray(elements)
+        self.coords = np.asarray(coords, dtype=float)
+        self.atom_labels = []
+        counters = {}
+        for el in self.elements:
+            counters[el] = counters.get(el, 0) + 1
+            self.atom_labels.append(f"{el}{counters[el]}")
+
+        self.tab_rdf.update_data(self.cell, self.elements, self.coords, self.atom_labels)
+        self.tab_coord.update_data(self.cell, self.elements, self.coords, self.atom_labels)
+        self.tab_strain.update_data(self.cell, self.elements, self.coords, self.atom_labels)
+        self.tab_voronoi.update_data(self.cell, self.elements, self.coords, self.atom_labels)
+        self.tab_steinhardt.update_data(self.cell, self.elements, self.coords, self.atom_labels)
+        self.tab_connectivity.update_data(self.cell, self.elements, self.coords, self.atom_labels)
+        self.tab_extract.update_data(self.cell, self.elements, self.coords, self.atom_labels)
+        self.lbl_status.setText(f"Source: {source_name} ({len(self.elements)} atoms)")
 
     def set_trajectory(self, trajectory):
-        """把轨迹通道转发给需要逐帧演化的 tab。"""
+        """接通完整轨迹，并用首帧初始化尚未载入结构的静态 tab。"""
+        if trajectory is None or trajectory.n_frames == 0:
+            if self.cell is None:
+                self.lbl_status.setText("Source: (No aligned XYZ/CELL frames loaded)")
+            if hasattr(self, 'tab_evolution'):
+                self.tab_evolution.set_trajectory(None)
+            if hasattr(self, 'tab_frame_evolution'):
+                self.tab_frame_evolution.set_trajectory(None)
+            return
+
+        if self.cell is None:
+            try:
+                cell, elements, coords = trajectory.frame(0)
+                step = trajectory.steps[0]
+            except (ValueError, TypeError, IndexError, np.linalg.LinAlgError) as exc:
+                self.lbl_status.setText(
+                    f"Source: (Unable to read aligned trajectory frame: {exc})")
+            else:
+                self._apply_structure(
+                    cell, elements, coords,
+                    f"Loaded XYZ + CELL trajectory (frame step {step})")
         if hasattr(self, 'tab_evolution'):
             self.tab_evolution.set_trajectory(trajectory)
         if hasattr(self, 'tab_frame_evolution'):
@@ -215,6 +247,7 @@ class TrajExtractWidget(QWidget):
                                 "请确认文件为标准 XYZ 格式（每帧首行为原子数，次行为注释行）。")
             return
         self.data['M2_RawXYZ'], self.data['M2_XYZHeaders'], self.data['M2_XYZSteps'] = lines, headers, steps
+        self._clear_extracted_structure()
         self.badge_xyz.setText(f"✅ {os.path.basename(fname)} ({len(steps)} frames)")
         self.badge_xyz.setStyleSheet("color: #34d399; font-weight: bold; font-size: 8.5pt;")
         self.cb_xyz.clear(); self.cb_xyz.addItems([str(s) for s in steps])
@@ -233,6 +266,7 @@ class TrajExtractWidget(QWidget):
                                 ".cell 文件每行需含至少 11 列：Step Axyz Bxyz Cxyz；.out 需含 CELL| Vector 行。")
             return
         self.data['M2_CELLSteps'], self.data['M2_CELLData'] = steps, data
+        self._clear_extracted_structure()
         self.badge_cell.setText(f"✅ {os.path.basename(fname)} ({len(steps)} frames)")
         self.badge_cell.setStyleSheet("color: #34d399; font-weight: bold; font-size: 8.5pt;")
         self.cb_cell.clear(); self.cb_cell.addItems([str(s) for s in steps])
@@ -250,14 +284,68 @@ class TrajExtractWidget(QWidget):
             self.cb_xyz.blockSignals(False)
             if val < self.cb_cell.count(): self.cb_cell.setCurrentIndex(val)
 
+    def _clear_extracted_structure(self):
+        """文件重新载入后使旧单帧缓存失效，避免分析到上一份数据。"""
+        self.data.pop('M2_ExportPOSCAR', None)
+        self.txt_poscar.clear()
+
+    def _resolve_aligned_frame(self):
+        """按共同步数解析当前选中的 XYZ 帧及其对应晶格。
+
+        当前 XYZ 帧没有匹配晶格时回退到第一个共同步数帧；没有可用数据时返回 None。
+        """
+        data = self.data
+        raw_xyz = data.get('M2_RawXYZ', [])
+        headers = data.get('M2_XYZHeaders', [])
+        xyz_steps = data.get('M2_XYZSteps', [])
+        cell_steps = data.get('M2_CELLSteps', [])
+        cell_data = data.get('M2_CELLData', [])
+        if not raw_xyz or not headers or not xyz_steps or not cell_steps or not cell_data:
+            return None
+        common, ix, ic = np.intersect1d(xyz_steps, cell_steps, return_indices=True)
+        if len(common) == 0:
+            return None
+
+        pos = 0
+        current_xyz = self.cb_xyz.currentIndex()
+        if 0 <= current_xyz < len(xyz_steps):
+            matched = np.where(common == xyz_steps[current_xyz])[0]
+            if len(matched):
+                pos = int(matched[0])
+        xyz_idx = int(ix[pos])
+        cell_idx = int(ic[pos])
+
+        h_line = int(headers[xyz_idx]) - 1
+        if h_line < 1 or h_line >= len(raw_xyz):
+            return None
+        try:
+            n_atoms = int(raw_xyz[h_line - 1].strip())
+        except (ValueError, TypeError):
+            return None
+        frame_lines = raw_xyz[h_line - 1: h_line + 1 + n_atoms]
+        if len(frame_lines) != n_atoms + 2:
+            return None
+        try:
+            poscar = TrajParser.buildPOSCARfromXYZandCELL(
+                frame_lines, cell_data[cell_idx])
+        except (ValueError, TypeError, IndexError, np.linalg.LinAlgError):
+            return None
+        return {
+            'poscar': poscar,
+            'step': common[pos],
+            'xyz_idx': xyz_idx,
+            'cell_idx': cell_idx,
+        }
+
     def extract_poscar(self):
-        if not self.data['M2_XYZSteps'] or not self.data['M2_CELLSteps']: return
-        idxXYZ, idxCELL = self.cb_xyz.currentIndex(), self.cb_cell.currentIndex()
-        hLineXYZ = self.data['M2_XYZHeaders'][idxXYZ] - 1
-        N = int(self.data['M2_RawXYZ'][hLineXYZ - 1].strip())
-        poscar = TrajParser.buildPOSCARfromXYZandCELL(self.data['M2_RawXYZ'][hLineXYZ - 1 : hLineXYZ + 1 + N], self.data['M2_CELLData'][idxCELL])
-        self.data['M2_ExportPOSCAR'] = poscar
-        self.txt_poscar.setPlainText("\n".join(poscar))
+        frame = self._resolve_aligned_frame()
+        if frame is None:
+            QMessageBox.warning(
+                self, "Data Not Ready",
+                "请同时载入包含共同步数的 XYZ 轨迹和 .cell/.out 晶格文件。")
+            return
+        self.data['M2_ExportPOSCAR'] = frame['poscar']
+        self.txt_poscar.setPlainText("\n".join(frame['poscar']))
 
     def save_poscar(self):
         poscar = self.data.get('M2_ExportPOSCAR', [])
@@ -303,17 +391,23 @@ class TrajExtractWidget(QWidget):
             QMessageBox.critical(self, "Error", f"Export failed:\n{e}")
 
     def open_stats(self):
-        dlg = NeighborStatsDialog(self, self.data.get('M2_ExportPOSCAR'))
-        # 打通轨迹通道：让逐帧演化类 tab（q4/q6 vs frame）能取到完整轨迹
-        try:
-            traj = build_trajectory(
-                self.data.get('M2_RawXYZ', []),
-                self.data.get('M2_XYZHeaders', []),
-                self.data.get('M2_XYZSteps', []),
-                self.data.get('M2_CELLSteps', []),
-                self.data.get('M2_CELLData', []),
-            )
-            dlg.set_trajectory(traj)
-        except Exception:
-            dlg.set_trajectory(None)
+        poscar = self.data.get('M2_ExportPOSCAR')
+        source_name = "Main Preview Cache"
+        if not poscar:
+            frame = self._resolve_aligned_frame()
+            if frame is not None:
+                poscar = frame['poscar']
+                source_name = (
+                    f"Loaded XYZ + CELL trajectory (frame step {frame['step']})")
+        dlg = NeighborStatsDialog(self, poscar, source_name=source_name)
+        # 完整轨迹供逐帧演化 tab 使用；同一轨迹也会在静态 tab 尚无结构时
+        # 用首帧完成初始化，不再要求用户先手工点击 Extract Single POSCAR。
+        traj = build_trajectory(
+            self.data.get('M2_RawXYZ', []),
+            self.data.get('M2_XYZHeaders', []),
+            self.data.get('M2_XYZSteps', []),
+            self.data.get('M2_CELLSteps', []),
+            self.data.get('M2_CELLData', []),
+        )
+        dlg.set_trajectory(traj)
         dlg.exec()
