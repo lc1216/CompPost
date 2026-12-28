@@ -1,5 +1,5 @@
 import numpy as np
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from comppost_core.pbc import (
     COM_DRIFT_MODES,
@@ -132,6 +132,8 @@ class DynamicHopVoronoiWorker(ComputeWorker):
             hop_vectors = []
             hop_transition_matrix = np.zeros((N_tgt, N_tgt), dtype=int)
             site_residence_times = [[] for _ in range(N_tgt)]
+            hop_reversals = 0
+            last_hop = {}
 
             for i in range(N_tgt):
                 curr_site = site_assignments[0, i]
@@ -161,6 +163,12 @@ class DynamicHopVoronoiWorker(ComputeWorker):
                                 hop_transition_matrix[curr_site, assigned] += 1
                                 site_residence_times[curr_site].append(
                                     res_duration * dt_ps)
+                            if curr_site != -1 and assigned != -1:
+                                if last_hop.get(i) == (assigned, curr_site):
+                                    hop_reversals += 1
+                                last_hop[i] = (curr_site, assigned)
+                            elif curr_site == -1:
+                                last_hop.pop(i, None)
                             residence_times.append(res_duration * dt_ps)
                             curr_site = assigned
                             res_duration = 1
@@ -179,6 +187,22 @@ class DynamicHopVoronoiWorker(ComputeWorker):
             ])
             site_arrivals = hop_transition_matrix.sum(axis=0)
             site_departures = hop_transition_matrix.sum(axis=1)
+            coincident_hop_pairs = 0
+            coincident_window_ps = max(1, int(persist_window)) * dt_ps
+            if len(hop_events) > 1:
+                hop_times = np.array([h[0] for h in hop_events], dtype=float)
+                hop_ions = np.array([h[1] for h in hop_events])
+                order = np.argsort(hop_times)
+                hop_times = hop_times[order]
+                hop_ions = hop_ions[order]
+                same_ion_in_window = Counter()
+                left = 0
+                for right in range(len(hop_times)):
+                    while hop_times[right] - hop_times[left] > coincident_window_ps:
+                        same_ion_in_window[hop_ions[left]] -= 1
+                        left += 1
+                    coincident_hop_pairs += (right - left) - same_ion_in_window[hop_ions[right]]
+                    same_ion_in_window[hop_ions[right]] += 1
             if residence_times:
                 r_sorted = np.sort(np.asarray(residence_times, dtype=float))
                 residence_survival_t = r_sorted
@@ -193,6 +217,22 @@ class DynamicHopVoronoiWorker(ComputeWorker):
                 residence_median = 0.0
                 residence_q25 = 0.0
                 residence_q75 = 0.0
+            mean_res_value = float(np.mean(residence_times)) if residence_times else 0.0
+            residence_weibull_tau = mean_res_value
+            residence_weibull_beta = 1.0
+            if len(residence_times) >= 3 and mean_res_value > 1e-8:
+                try:
+                    from scipy.optimize import curve_fit
+                    def _weibull_survival(t, tau, beta):
+                        return np.exp(-np.power(t / tau, beta))
+                    popt, _pcov = curve_fit(
+                        _weibull_survival, residence_survival_t, residence_survival,
+                        p0=(mean_res_value, 1.0), bounds=((1e-8, 0.1), (np.inf, 5.0)),
+                        maxfev=5000)
+                    residence_weibull_tau = float(popt[0])
+                    residence_weibull_beta = float(popt[1])
+                except (RuntimeError, ValueError, TypeError, FloatingPointError):
+                    pass
 
             # 2. 动态 Voronoi 拓扑与通道喉道半径求解 (Dynamic Bottleneck Throat Radius)
             self.progress.emit("🌐 Performing dynamic Voronoi tessellation and bottleneck analysis...")
@@ -267,6 +307,11 @@ class DynamicHopVoronoiWorker(ComputeWorker):
                 'residence_median': residence_median,
                 'residence_q25': residence_q25,
                 'residence_q75': residence_q75,
+                'residence_weibull_tau': residence_weibull_tau,
+                'residence_weibull_beta': residence_weibull_beta,
+                'hop_reversals': int(hop_reversals),
+                'coincident_hop_pairs': int(coincident_hop_pairs),
+                'coincident_window_ps': float(coincident_window_ps),
                 'site_labels': [f'Site #{j+1}' for j in range(N_tgt)],
                 'site_occupancy': site_occupancy,
                 'site_mean_residence': site_mean_residence,

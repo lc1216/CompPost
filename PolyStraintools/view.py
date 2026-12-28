@@ -271,6 +271,8 @@ class PolyStrainMainWidget(QWidget):
         tensor_vol_max = _finite_abs_max(res.get('mean_tensor_vol_strain_t', [])) * 100.0
         tensor_shear_max = _finite_abs_max(res.get('mean_tensor_shear_t', [])) * 100.0
         max_rotation = _finite_abs_max(res.get('mean_rotation_angle_t', []))
+        non_affine_rms = _finite_abs_max(res.get('mean_non_affine_t', []))
+        bond_angle_std = _finite_abs_max(res.get('mean_bond_angle_std_t', []))
         
         peak_w = 0.0
         if len(res['freq_cm']) > 5:
@@ -286,6 +288,8 @@ class PolyStrainMainWidget(QWidget):
             f"Tensor Vol.Str. : {tensor_vol_max:.2f} %\n"
             f"Tensor Shear RMS: {tensor_shear_max:.2f} %\n"
             f"Max Rotation    : {max_rotation:.1f}°\n"
+            f"Non-affine RMS  : {non_affine_rms:.4f}\n"
+            f"Angle Std       : {bond_angle_std:.2f}°\n"
             f"dV/dd Slope     : {res['slope_dv_dd']:.3f} Å²\n"
             f"Corr. R(d, V)   : {res['r_corr_dv']:.3f}\n"
             f"Breathing Peak  : {peak_w:.1f} cm⁻¹\n"
@@ -378,6 +382,7 @@ class PolyStrainMainWidget(QWidget):
                     "Volumetric_Strain(%)", "Shear_Strain_Proxy(%)", "Mean_Sphericity",
                     "Tensor_J", "Tensor_Volumetric_Strain(%)", "Tensor_Shear_RMS(%)",
                     "Rotation_deg", "Principal_Strain_1", "Principal_Strain_2", "Principal_Strain_3",
+                    "NonAffine_RMS", "BondAngle_Std_deg", "Mean_Bond_Length(A)",
                 ]
                 f.write("\t".join(headers) + "\n")
                 tensor_J = pd.get('mean_tensor_J_t', np.full(len(pd['time_ps']), np.nan))
@@ -387,6 +392,9 @@ class PolyStrainMainWidget(QWidget):
                 principal = pd.get(
                     'mean_tensor_principal_strain_t',
                     np.full((len(pd['time_ps']), 3), np.nan))
+                non_affine = pd.get('mean_non_affine_t', np.full(len(pd['time_ps']), np.nan))
+                angle_std = pd.get('mean_bond_angle_std_t', np.full(len(pd['time_ps']), np.nan))
+                bond_len = pd.get('mean_bond_length_t', np.full(len(pd['time_ps']), np.nan))
                 for i in range(len(pd['time_ps'])):
                     row = [
                         f"{pd['time_ps'][i]:.4f}", f"{pd['mean_vol_t'][i]:.5f}", f"{pd['std_vol_t'][i]:.5f}",
@@ -396,6 +404,7 @@ class PolyStrainMainWidget(QWidget):
                         f"{tensor_shear[i] * 100.0:.5f}",
                         f"{rotation[i]:.5f}",
                         f"{principal[i, 0]:.6f}", f"{principal[i, 1]:.6f}", f"{principal[i, 2]:.6f}",
+                        f"{non_affine[i]:.6f}", f"{angle_std[i]:.4f}", f"{bond_len[i]:.5f}",
                     ]
                     f.write("\t".join(row) + "\n")
 

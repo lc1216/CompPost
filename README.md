@@ -58,7 +58,7 @@ CompPost/
 │   ├── tab_steinhardt.py     # Steinhardt 取向序参量 q4/q6 与相分类
 │   ├── tab_connectivity.py   # 多面体顶点/棱/面共享连通网络 (CS/ES/FS)
 │   ├── tab_order_evolution.py# 逐帧 q4/q6 演化时序（依赖 trajectory 通道）
-│   ├── tab_frame_evolution.py# 逐帧 RDF 配位数 / Voronoi 体积与拓扑占比
+│   ├── tab_frame_evolution.py# 逐帧 RDF 配位数 / Voronoi / 平均键长 / 配体交换率
 │   ├── trajectory.py         # 轨迹数据通道：XYZ 帧 + 晶格的逐帧惰性访问
 │   ├── compute_worker.py     # 通用后台计算 worker（纯函数 + result/error 信号）
 │   └── utils.py              # 内置 POSCAR/CIF/XYZ 结构读写引擎
@@ -81,7 +81,7 @@ CompPost/
 │
 ├── HopTracktools/            # 【独立工具 5】离子跃迁追踪、驻留动力学与动态 Voronoi 喉道呼吸分析套件
 │   ├── main.py               # 独立启动桌面应用
-│   ├── view.py               # 跳跃时间线、等待时间生存分析、位点动力学、Voronoi 喉道分析界面
+│   ├── view.py               # 跳跃时间线、Weibull 等待时间、位点动力学、Voronoi 喉道分析界面
 │   ├── worker.py             # 参考格点匹配、跳跃矢量、位点转移统计、动态 Voronoi 与喉道求解核心
 │   └── utils.py              # 内置轨迹时序解析器
 │

@@ -139,3 +139,6 @@ def test_site_kinetics_waiting_times_and_hop_vectors(qapp):
     assert np.allclose(result["residence_survival_t"], [0.04])
     assert np.allclose(result["residence_survival"], [1.0])
     assert np.isclose(result["residence_median"], 0.04)
+    assert result["residence_weibull_beta"] == 1.0
+    assert result["hop_reversals"] == 0
+    assert result["coincident_hop_pairs"] == 0

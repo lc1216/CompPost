@@ -574,7 +574,10 @@ def extract_polyhedra(coords, elements, cell, atom_labels, c_elem, l_elem_filter
 RDF_METRIC = "RDF: Coordination N(r_cut)"
 VOR_VOL_METRIC = "Voronoi: Mean Cell Volume (Å³)"
 VOR_FRAC_METRIC = "Voronoi: Dominant-Index Fraction"
-METRICS = [RDF_METRIC, VOR_VOL_METRIC, VOR_FRAC_METRIC]
+BOND_LENGTH_METRIC = "Coordination: Mean Bond Length (Å)"
+EXCHANGE_METRIC = "Bond Dynamics: Ligand Exchange per Site"
+METRICS = [RDF_METRIC, VOR_VOL_METRIC, VOR_FRAC_METRIC,
+           BOND_LENGTH_METRIC, EXCHANGE_METRIC]
 
 
 def compute_order_evolution(trajectory, center_elem, ligand_filter, r_max, cancel_check=None):
@@ -611,7 +614,7 @@ def compute_order_evolution(trajectory, center_elem, ligand_filter, r_max, cance
 
 
 def compute_frame_series(trajectory, metric, center_elem, ligand, r_cut, cancel_check=None):
-    """逐帧计算所选 RDF / Voronoi 指标。"""
+    """逐帧计算所选 RDF / Voronoi / 键长 / 配体交换指标。"""
     elements, labels = trajectory.symbols_and_labels()
     center_indices = list(np.where(elements == center_elem)[0])
     if not center_indices:
@@ -621,6 +624,7 @@ def compute_frame_series(trajectory, metric, center_elem, ligand, r_cut, cancel_
                    else (elements == ligand))
 
     values = []
+    prev_shells = None
     for _i, cell, _els, coords in trajectory.iter_frames():
         check_cancel(cancel_check)
         if metric == RDF_METRIC:
@@ -640,6 +644,37 @@ def compute_frame_series(trajectory, metric, center_elem, ligand, r_cut, cancel_
                 idx_strings = [r[1] for r in results]
                 counts = Counter(idx_strings)
                 values.append(max(counts.values()) / len(idx_strings))
+        elif metric in (BOND_LENGTH_METRIC, EXCHANGE_METRIC):
+            cell = np.asarray(cell, dtype=float)
+            inv_cell = np.linalg.inv(cell)
+            ligand_indices = np.where(target_mask)[0]
+            center_fracs = coords[center_indices] @ inv_cell
+            frame_shells = []
+            bond_sum, bond_count = 0.0, 0
+            for local_i, c_idx in enumerate(center_indices):
+                others = ligand_indices[ligand_indices != c_idx]
+                if len(others) == 0:
+                    frame_shells.append(frozenset())
+                    continue
+                delta_f = minimum_image_fractional(
+                    coords[others] @ inv_cell - center_fracs[local_i], cell)
+                dists = np.linalg.norm(delta_f @ cell, axis=1)
+                mask = (dists >= 0.1) & (dists <= r_cut)
+                selected = others[mask]
+                frame_shells.append(frozenset(int(x) for x in selected))
+                bond_sum += float(np.sum(dists[mask]))
+                bond_count += int(np.sum(mask))
+            if metric == BOND_LENGTH_METRIC:
+                values.append(bond_sum / bond_count if bond_count else np.nan)
+            else:
+                if prev_shells is None:
+                    values.append(0.0)
+                else:
+                    changes = sum(
+                        len(curr ^ prev)
+                        for curr, prev in zip(frame_shells, prev_shells))
+                    values.append(changes / max(1, len(center_indices)))
+                prev_shells = frame_shells
         else:
             raise ValueError(f"未知指标 {metric!r}")
 

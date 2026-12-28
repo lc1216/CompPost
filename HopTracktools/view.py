@@ -235,11 +235,15 @@ class HopTrackMainWidget(QWidget):
         jump_freq = (1.0 / mean_res) if mean_res > 1e-6 else 0.0
         mean_bottle = np.mean(res['bottleneck_radius_t'][res['bottleneck_radius_t'] > 0]) if np.any(res['bottleneck_radius_t'] > 0) else 0.0
         median_res = res.get('residence_median', 0.0)
+        weibull_beta = res.get('residence_weibull_beta', 1.0)
 
         self.lbl_metrics.setText(
             f"Total Hops       : {total_hops} events\n"
             f"Mean Res. Time τ : {mean_res:.3f} ps\n"
             f"Median Res. τ    : {median_res:.3f} ps\n"
+            f"Weibull β        : {weibull_beta:.3f}\n"
+            f"Reversal Hops    : {res.get('hop_reversals', 0)}\n"
+            f"Coincident Pairs : {res.get('coincident_hop_pairs', 0)}\n"
             f"Jump Freq. Γ     : {jump_freq:.3f} THz\n"
             f"Mean Bottleneck  : {mean_bottle:.3f} Å\n"
             f"Active Network   : {res['N_tgt']} sites\n"
@@ -383,8 +387,15 @@ class HopTrackMainWidget(QWidget):
                 mean_t = float(np.mean(res['residence_times']))
                 if mean_t > 1e-4:
                     x_fit = np.linspace(0.0, max(float(s_t[-1]) * 1.1, 1e-3), 120)
-                    ax_top.plot(x_fit, np.exp(-x_fit / mean_t), color='#e11d48',
-                                ls='--', lw=1.8,
+                    tau_w = res.get('residence_weibull_tau', mean_t)
+                    beta_w = res.get('residence_weibull_beta', 1.0)
+                    if tau_w > 1e-8 and beta_w > 0:
+                        ax_top.plot(
+                            x_fit, np.exp(-np.power(x_fit / tau_w, beta_w)),
+                            color='#e11d48', ls='--', lw=1.8,
+                            label=f'Weibull (tau={tau_w:.3f} ps, beta={beta_w:.2f})')
+                    ax_top.plot(x_fit, np.exp(-x_fit / mean_t), color='#ca8a04',
+                                ls=':', lw=1.5,
                                 label=f'Exponential (mean={mean_t:.3f} ps)')
                 ax_top.set_title("Waiting-Time Survival S(t)", fontsize=11, fontweight='bold')
                 ax_top.set_xlabel("Residence Time τ (ps)", fontsize=9.5)

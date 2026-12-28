@@ -58,6 +58,9 @@ def test_deformation_gradient_detects_isotropic_expansion(qapp):
     assert np.allclose(result["tensor_principal_strain_all"][-1, 0], 0.10, atol=1e-6)
     assert np.isclose(result["mean_tensor_shear_t"][-1], 0.0, atol=1e-6)
     assert np.isclose(result["mean_rotation_angle_t"][-1], 0.0, atol=1e-6)
+    assert np.isclose(result["mean_non_affine_t"][-1], 0.0, atol=1e-6)
+    assert np.isfinite(result["mean_bond_angle_std_t"][-1])
+    assert np.isclose(result["mean_bond_length_t"][-1], 2.2, atol=1e-6)
 
 
 def test_deformation_gradient_removes_rigid_rotation(qapp):
@@ -68,4 +71,24 @@ def test_deformation_gradient_removes_rigid_rotation(qapp):
     assert np.isclose(result["mean_tensor_vol_strain_t"][-1], 0.0, atol=1e-6)
     assert np.isclose(result["mean_tensor_shear_t"][-1], 0.0, atol=1e-6)
     assert np.isclose(result["mean_rotation_angle_t"][-1], 50.0, atol=1e-5)
+    assert np.isclose(result["mean_non_affine_t"][-1], 0.0, atol=1e-6)
+    assert result["site_volume_corr"].shape == (1, 1)
     assert result["metadata"]["strain_reference_frame"] == 0
+
+
+def test_strain_tensor_plot_draws_strain_and_rotation():
+    from matplotlib.figure import Figure
+    from PolyStraintools.plots import PolyStrainPlotter
+
+    res = {
+        "time_ps": np.linspace(0.0, 1.0, 6),
+        "mean_tensor_vol_strain_t": np.linspace(0.0, 0.1, 6),
+        "mean_tensor_shear_t": np.linspace(0.0, 0.02, 6),
+        "mean_rotation_angle_t": np.linspace(0.0, 5.0, 6),
+    }
+    fig = Figure()
+    ax_top = fig.add_subplot(211)
+    ax_bot = fig.add_subplot(212)
+    PolyStrainPlotter.plot_strain_tensor_and_rotation(fig, ax_top, ax_bot, res)
+    assert len(ax_top.lines) >= 2
+    assert len(ax_bot.lines) >= 1

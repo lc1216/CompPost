@@ -109,8 +109,9 @@ class Tab_FrameEvolution(QWidget):
         lay.addWidget(right, 1)
 
     def _on_metric_changed(self, _index):
-        # 只有 RDF 的配位数需要截断半径
-        self.spin_rcut.setEnabled(self.cb_metric.currentText() == RDF_METRIC)
+        # RDF / 键长 / 配体交换都需要截断半径；仅 Voronoi 指标不需要
+        self.spin_rcut.setEnabled(
+            self.cb_metric.currentText() not in (VOR_VOL_METRIC, VOR_FRAC_METRIC))
 
     # -- 数据通道 ---------------------------------------------------------
     def set_trajectory(self, trajectory):

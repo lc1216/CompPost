@@ -114,6 +114,9 @@ class PolyStrainWorker(ComputeWorker):
             tensor_shear_all = np.full_like(tensor_J_all, np.nan)
             tensor_principal_all = np.full((numFrames, len(targetIndices), 3), np.nan)
             rotation_angle_all = np.full_like(tensor_J_all, np.nan)
+            non_affine_all = np.full_like(tensor_J_all, np.nan)
+            bond_angle_std_all = np.full_like(tensor_J_all, np.nan)
+            bond_length_mean_all = np.full_like(tensor_J_all, np.nan)
             strain_failure_count = 0
 
             # Reference ligand vectors (frame 0) for deformation-gradient strain.
@@ -176,11 +179,18 @@ class PolyStrainWorker(ComputeWorker):
                                     R = U @ Vt
                                 rotation_angle_all[f, c_local_idx] = np.degrees(
                                     np.arccos(np.clip((np.trace(R) - 1.0) / 2.0, -1.0, 1.0)))
+                                residual = curr_vecs - ref_vecs @ F.T
+                                ref_scale = float(np.mean(np.linalg.norm(ref_vecs, axis=1)))
+                                if ref_scale > 1e-12:
+                                    non_affine_all[f, c_local_idx] = float(
+                                        np.sqrt(np.mean(np.sum(residual ** 2, axis=1)))
+                                        / ref_scale)
                         except (np.linalg.LinAlgError, ValueError, FloatingPointError):
                             strain_failure_count += 1
                     
                     cluster_pts = []
                     bond_dists = []
+                    bond_vecs = []
                     for l_idx in ligandIndices:
                         l_frac = rawCartAll[f, l_idx, :] @ invL
                         delta_f = minimum_image_fractional(l_frac - c_frac, L)
@@ -189,9 +199,22 @@ class PolyStrainWorker(ComputeWorker):
                         if dist <= poly_cutoff:
                             cluster_pts.append(c_pos + cart_vec)
                             bond_dists.append(dist)
+                            bond_vecs.append(cart_vec)
 
                     cn = len(cluster_pts)
                     cn_all[f, c_local_idx] = cn
+                    if cn >= 2:
+                        vecs = np.asarray(bond_vecs, dtype=float)
+                        norms = np.linalg.norm(vecs, axis=1)
+                        valid_norm = norms > 1e-12
+                        if int(np.sum(valid_norm)) >= 2:
+                            unit = vecs[valid_norm] / norms[valid_norm, None]
+                            cos_ang = np.clip(unit @ unit.T, -1.0, 1.0)
+                            tri = np.triu_indices(len(unit), 1)
+                            angles = np.degrees(np.arccos(cos_ang[tri]))
+                            bond_angle_std_all[f, c_local_idx] = float(np.std(angles))
+                            bond_length_mean_all[f, c_local_idx] = float(
+                                np.mean(norms[valid_norm]))
                     
                     if cn >= 4 and HAS_HULL:
                         try:
@@ -234,6 +257,9 @@ class PolyStrainWorker(ComputeWorker):
             mean_tensor_principal_strain_t = np.column_stack([
                 _nan_row_mean(tensor_principal_all[:, :, k]) for k in range(3)
             ])
+            mean_non_affine_t = _nan_row_mean(non_affine_all)
+            mean_bond_angle_std_t = _nan_row_mean(bond_angle_std_all)
+            mean_bond_length_t = _nan_row_mean(bond_length_mean_all)
             site_tensor_shear_mean = np.array([
                 float(np.mean(vals[np.isfinite(vals)]))
                 if np.any(np.isfinite(vals)) else 0.0
@@ -244,6 +270,23 @@ class PolyStrainWorker(ComputeWorker):
                 if np.any(np.isfinite(vals)) else 0.0
                 for vals in rotation_angle_all.T
             ])
+            n_sites_poly = len(targetIndices)
+            site_volume_corr = np.eye(n_sites_poly)
+            if n_sites_poly > 1:
+                for a in range(n_sites_poly):
+                    for b in range(a + 1, n_sites_poly):
+                        valid = (vol_time_all[:, a] > 0) & (vol_time_all[:, b] > 0)
+                        if np.sum(valid) >= 3:
+                            x_a = vol_time_all[valid, a]
+                            x_b = vol_time_all[valid, b]
+                            if np.std(x_a) > 1e-9 and np.std(x_b) > 1e-9:
+                                c_ab = float(np.corrcoef(x_a, x_b)[0, 1])
+                                site_volume_corr[a, b] = c_ab
+                                site_volume_corr[b, a] = c_ab
+                mean_inter_site_corr = float(np.mean(
+                    site_volume_corr[np.triu_indices(n_sites_poly, 1)]))
+            else:
+                mean_inter_site_corr = 0.0
 
             v0_ensemble = np.mean(site_v0[site_v0 > 0]) if np.any(site_v0 > 0) else mean_vol_t[0]
             vol_strain_t = (mean_vol_t - v0_ensemble) / v0_ensemble * 100.0
@@ -293,6 +336,9 @@ class PolyStrainWorker(ComputeWorker):
                 'mean_tensor_shear_t': mean_tensor_shear_t,
                 'mean_tensor_principal_strain_t': mean_tensor_principal_strain_t,
                 'mean_rotation_angle_t': mean_rotation_angle_t,
+                'mean_non_affine_t': mean_non_affine_t,
+                'mean_bond_angle_std_t': mean_bond_angle_std_t,
+                'mean_bond_length_t': mean_bond_length_t,
                 'tensor_J_all': tensor_J_all,
                 'tensor_vol_strain_all': tensor_vol_strain_all,
                 'tensor_shear_all': tensor_shear_all,
@@ -300,6 +346,11 @@ class PolyStrainWorker(ComputeWorker):
                 'rotation_angle_all': rotation_angle_all,
                 'site_tensor_shear_mean': site_tensor_shear_mean,
                 'site_rotation_mean': site_rotation_mean,
+                'non_affine_all': non_affine_all,
+                'bond_angle_std_all': bond_angle_std_all,
+                'bond_length_mean_all': bond_length_mean_all,
+                'site_volume_corr': site_volume_corr,
+                'mean_inter_site_corr': mean_inter_site_corr,
                 'vol_time_all': vol_time_all,
                 'dist_time_all': dist_time_all,
                 'all_dist_flat': all_dist_flat,
