@@ -81,15 +81,15 @@ CompPost/
 │
 ├── HopTracktools/            # 【独立工具 5】离子跃迁追踪、驻留动力学与动态 Voronoi 喉道呼吸分析套件
 │   ├── main.py               # 独立启动桌面应用
-│   ├── view.py               # 跃迁阶梯图、泊松动力学拟合与动态喉道分析界面
-│   ├── worker.py             # 时均格点聚类、动态 Voronoi 剖分与喉道内切半径求解核心
+│   ├── view.py               # 跳跃时间线、等待时间生存分析、位点动力学、Voronoi 喉道分析界面
+│   ├── worker.py             # 参考格点匹配、跳跃矢量、位点转移统计、动态 Voronoi 与喉道求解核心
 │   └── utils.py              # 内置轨迹时序解析器
 │
 ├── PolyStraintools/          # 【独立工具 6】动态多面体体积追踪与晶格呼吸应变分析套件
 │   ├── main.py               # 独立启动桌面应用
-│   ├── view.py               # 散点云映射、时间演化与晶格呼吸主工作区
-│   ├── plots.py              # d ~ V 映射图、系综均值 Profile 与呼吸声子 FFT 绘图类
-│   ├── worker.py             # 逐帧三维凸包多面体体积与局部剪切/体积应变张量求解核心
+│   ├── view.py               # 散点云映射、时间演化、真实应变张量与晶格呼吸主工作区
+│   ├── plots.py              # d ~ V 映射图、系综均值 Profile、呼吸 FFT 与应变张量/旋转绘图类
+│   ├── worker.py             # 逐帧凸包体积、形变梯度真实应变张量、主应变与旋转角求解核心
 │   └── utils.py              # 内置时序数据流解析器
 │
 └── Settingstools/            # 【独立工具 7】视觉风格管理与 Matplotlib 配色联动中心

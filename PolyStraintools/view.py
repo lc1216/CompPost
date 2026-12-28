@@ -16,6 +16,13 @@ from PolyStraintools.worker import PolyStrainWorker
 from PolyStraintools.plots import PolyStrainPlotter
 from comppost_core.pbc import COM_DRIFT_MODES, format_ambiguity_warning
 
+
+def _finite_abs_max(values):
+    vals = np.asarray(values, dtype=float)
+    vals = vals[np.isfinite(vals)]
+    return float(np.max(np.abs(vals))) if vals.size else 0.0
+
+
 class PolyStrainMainWidget(QWidget):
     def __init__(self, parent_widget=None):
         super().__init__(parent_widget)
@@ -144,7 +151,8 @@ class PolyStrainMainWidget(QWidget):
             "1. Distance vs Volume Scatter (Colored by Atom Site)",
             "2. Ensemble Binned Mean Profile  vs Distance",
             "3. Time Series: Volume Evolution  & Strains",
-            "4. Lattice Breathing Phonon FFT Spectrum"
+            "4. Lattice Breathing Phonon FFT Spectrum",
+            "5. True Strain Tensor & Polyhedron Rotation"
         ])
         self.cb_plot_view.currentIndexChanged.connect(self.on_view_mode_changed)
         lay_top_ctrl.addWidget(self.cb_plot_view)
@@ -260,6 +268,9 @@ class PolyStrainMainWidget(QWidget):
         mean_v_overall = np.mean(res['mean_vol_t'])
         std_v_overall = np.mean(res['std_vol_t'])
         max_strain = np.max(np.abs(res['vol_strain_t']))
+        tensor_vol_max = _finite_abs_max(res.get('mean_tensor_vol_strain_t', [])) * 100.0
+        tensor_shear_max = _finite_abs_max(res.get('mean_tensor_shear_t', [])) * 100.0
+        max_rotation = _finite_abs_max(res.get('mean_rotation_angle_t', []))
         
         peak_w = 0.0
         if len(res['freq_cm']) > 5:
@@ -272,6 +283,9 @@ class PolyStrainMainWidget(QWidget):
             f"Mean Volume  : {mean_v_overall:.3f} Å³\n"
             f"Vol. Dispersion : ±{std_v_overall:.3f} Å³\n"
             f"Max Vol. Strain : {max_strain:.2f} %\n"
+            f"Tensor Vol.Str. : {tensor_vol_max:.2f} %\n"
+            f"Tensor Shear RMS: {tensor_shear_max:.2f} %\n"
+            f"Max Rotation    : {max_rotation:.1f}°\n"
             f"dV/dd Slope     : {res['slope_dv_dd']:.3f} Å²\n"
             f"Corr. R(d, V)   : {res['r_corr_dv']:.3f}\n"
             f"Breathing Peak  : {peak_w:.1f} cm⁻¹\n"
@@ -338,9 +352,13 @@ class PolyStrainMainWidget(QWidget):
             ax_top = self.fig.add_subplot(211)
             ax_bot = self.fig.add_subplot(212)
             PolyStrainPlotter.plot_time_evolution_and_strains(self.fig, ax_top, ax_bot, res, sel_site_idx)
-        else:
+        elif mode_idx == 3:
             ax = self.fig.add_subplot(111)
             PolyStrainPlotter.plot_breathing_fft(self.fig, ax, res)
+        else:
+            ax_top = self.fig.add_subplot(211)
+            ax_bot = self.fig.add_subplot(212)
+            PolyStrainPlotter.plot_strain_tensor_and_rotation(self.fig, ax_top, ax_bot, res)
 
         self.fig.tight_layout()
         self.canvas.draw()
@@ -355,12 +373,29 @@ class PolyStrainMainWidget(QWidget):
                 f.write(self.lbl_metrics.text() + "\n\n")
                 
                 f.write("--- Section 1: Time-Resolved Ensemble Averages ---\n")
-                headers = ["Time(ps)", "Mean_Volume(A^3)", "Vol_Dispersion(A^3)", "Volumetric_Strain(%)", "Shear_Strain(%)", "Mean_Sphericity"]
+                headers = [
+                    "Time(ps)", "Mean_Volume(A^3)", "Vol_Dispersion(A^3)",
+                    "Volumetric_Strain(%)", "Shear_Strain_Proxy(%)", "Mean_Sphericity",
+                    "Tensor_J", "Tensor_Volumetric_Strain(%)", "Tensor_Shear_RMS(%)",
+                    "Rotation_deg", "Principal_Strain_1", "Principal_Strain_2", "Principal_Strain_3",
+                ]
                 f.write("\t".join(headers) + "\n")
+                tensor_J = pd.get('mean_tensor_J_t', np.full(len(pd['time_ps']), np.nan))
+                tensor_vol = pd.get('mean_tensor_vol_strain_t', np.full(len(pd['time_ps']), np.nan))
+                tensor_shear = pd.get('mean_tensor_shear_t', np.full(len(pd['time_ps']), np.nan))
+                rotation = pd.get('mean_rotation_angle_t', np.full(len(pd['time_ps']), np.nan))
+                principal = pd.get(
+                    'mean_tensor_principal_strain_t',
+                    np.full((len(pd['time_ps']), 3), np.nan))
                 for i in range(len(pd['time_ps'])):
                     row = [
                         f"{pd['time_ps'][i]:.4f}", f"{pd['mean_vol_t'][i]:.5f}", f"{pd['std_vol_t'][i]:.5f}",
-                        f"{pd['vol_strain_t'][i]:.4f}", f"{pd['shear_strain_t'][i]:.4f}", f"{pd['mean_sphericity_t'][i]:.5f}"
+                        f"{pd['vol_strain_t'][i]:.4f}", f"{pd['shear_strain_t'][i]:.4f}", f"{pd['mean_sphericity_t'][i]:.5f}",
+                        f"{tensor_J[i]:.7f}",
+                        f"{tensor_vol[i] * 100.0:.5f}",
+                        f"{tensor_shear[i] * 100.0:.5f}",
+                        f"{rotation[i]:.5f}",
+                        f"{principal[i, 0]:.6f}", f"{principal[i, 1]:.6f}", f"{principal[i, 2]:.6f}",
                     ]
                     f.write("\t".join(row) + "\n")
 
@@ -368,5 +403,13 @@ class PolyStrainMainWidget(QWidget):
                 f.write("Displacement_d(A)\tVolume(A^3)\n")
                 for d_val, v_val in zip(pd['all_dist_flat'], pd['all_vol_flat']):
                     f.write(f"{d_val:.6f}\t{v_val:.6f}\n")
+
+                if 'site_tensor_shear_mean' in pd:
+                    f.write("\n--- Section 3: Per-Site Deformation Tensor Means ---\n")
+                    f.write("Site\tTensor_Shear_RMS\tRotation_deg\n")
+                    for s, (shear_s, rot_s) in enumerate(zip(
+                            pd['site_tensor_shear_mean'], pd['site_rotation_mean'])):
+                        f.write(f"{pd.get('targetElem', 'Site')}#{s+1}\t"
+                                f"{shear_s * 100.0:.5f}\t{rot_s:.5f}\n")
 
             QMessageBox.information(self, "Success", "Polyhedral data matrices exported successfully!")

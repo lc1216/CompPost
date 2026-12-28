@@ -129,6 +129,9 @@ class DynamicHopVoronoiWorker(ComputeWorker):
 
             hop_events = []
             residence_times = []
+            hop_vectors = []
+            hop_transition_matrix = np.zeros((N_tgt, N_tgt), dtype=int)
+            site_residence_times = [[] for _ in range(N_tgt)]
 
             for i in range(N_tgt):
                 curr_site = site_assignments[0, i]
@@ -147,11 +150,17 @@ class DynamicHopVoronoiWorker(ComputeWorker):
                                 p_from_frac = unwrapped_frac[f - 1, i]
                             d_frac = minimum_image_fractional(
                                 site_frac[assigned] - p_from_frac, cell)
-                            jump_d = float(np.linalg.norm(d_frac @ cell))
+                            jump_vec = d_frac @ cell
+                            jump_d = float(np.linalg.norm(jump_vec))
                             time_ps = f * dt_ps
                             hop_events.append((
                                 time_ps, i + 1,
                                 f"Site #{curr_site+1}", f"Site #{assigned+1}", jump_d))
+                            hop_vectors.append(jump_vec.tolist())
+                            if curr_site != -1:
+                                hop_transition_matrix[curr_site, assigned] += 1
+                                site_residence_times[curr_site].append(
+                                    res_duration * dt_ps)
                             residence_times.append(res_duration * dt_ps)
                             curr_site = assigned
                             res_duration = 1
@@ -159,6 +168,31 @@ class DynamicHopVoronoiWorker(ComputeWorker):
                             res_duration += 1
                     else:
                         res_duration += 1
+
+            hop_vectors = (np.asarray(hop_vectors, dtype=float)
+                           if hop_vectors else np.zeros((0, 3), dtype=float))
+            site_occupancy = np.array(
+                [float(np.mean(site_assignments == j)) for j in range(N_tgt)])
+            site_mean_residence = np.array([
+                float(np.mean(vals)) if vals else 0.0
+                for vals in site_residence_times
+            ])
+            site_arrivals = hop_transition_matrix.sum(axis=0)
+            site_departures = hop_transition_matrix.sum(axis=1)
+            if residence_times:
+                r_sorted = np.sort(np.asarray(residence_times, dtype=float))
+                residence_survival_t = r_sorted
+                residence_survival = (
+                    np.arange(len(r_sorted), 0, -1, dtype=float) / len(r_sorted))
+                residence_median = float(np.median(r_sorted))
+                residence_q25 = float(np.percentile(r_sorted, 25))
+                residence_q75 = float(np.percentile(r_sorted, 75))
+            else:
+                residence_survival_t = np.zeros(0, dtype=float)
+                residence_survival = np.zeros(0, dtype=float)
+                residence_median = 0.0
+                residence_q25 = 0.0
+                residence_q75 = 0.0
 
             # 2. 动态 Voronoi 拓扑与通道喉道半径求解 (Dynamic Bottleneck Throat Radius)
             self.progress.emit("🌐 Performing dynamic Voronoi tessellation and bottleneck analysis...")
@@ -226,7 +260,19 @@ class DynamicHopVoronoiWorker(ComputeWorker):
             result = {
                 'time_ps': time_ps_arr,
                 'hop_events': hop_events,
+                'hop_vectors': hop_vectors,
                 'residence_times': residence_times,
+                'residence_survival_t': residence_survival_t,
+                'residence_survival': residence_survival,
+                'residence_median': residence_median,
+                'residence_q25': residence_q25,
+                'residence_q75': residence_q75,
+                'site_labels': [f'Site #{j+1}' for j in range(N_tgt)],
+                'site_occupancy': site_occupancy,
+                'site_mean_residence': site_mean_residence,
+                'site_arrivals': site_arrivals,
+                'site_departures': site_departures,
+                'site_transition_matrix': hop_transition_matrix,
                 'bottleneck_radius_t': bottleneck_radius_t,
                 'vor_index_timeline': dict(vor_index_timeline),
                 'targetElem': target_elem,

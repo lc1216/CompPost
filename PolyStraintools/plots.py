@@ -130,13 +130,55 @@ class PolyStrainPlotter:
         ax_top.legend(loc='best', fontsize=8)
 
         ax_bot.plot(t, eps_vol, color='#e11d48', lw=1.6, label='Volumetric Strain ε_vol (%)')
-        ax_bot.plot(t, eta_shear, color='#ca8a04', lw=1.5, label='Shear Strain η_shear (%)')
+        ax_bot.plot(t, eta_shear, color='#ca8a04', lw=1.5, label='Volume-derived Shear Proxy (%)')
         ax_bot.axhline(0, color='black', lw=0.8, alpha=0.6)
         ax_bot.set_title(rf"Coordination Strain & Lattice Breathing Dynamics")
         ax_bot.set_xlabel("Time (ps)")
         ax_bot.set_ylabel("Strain (%)")
         ax_bot.grid(True, linestyle='--', alpha=0.5)
         ax_bot.legend(loc='upper right', fontsize=8)
+
+    @staticmethod
+    def plot_strain_tensor_and_rotation(fig, ax_top, ax_bot, res):
+        """5. Plot deformation-gradient volumetric/shear strain and rotation."""
+        t = res['time_ps']
+        vol = np.asarray(res.get('mean_tensor_vol_strain_t', []), dtype=float) * 100.0
+        shear = np.asarray(res.get('mean_tensor_shear_t', []), dtype=float) * 100.0
+        rot = np.asarray(res.get('mean_rotation_angle_t', []), dtype=float)
+
+        valid_v = np.isfinite(vol)
+        valid_s = np.isfinite(shear)
+        if np.any(valid_v):
+            ax_top.plot(t[valid_v], vol[valid_v], color='#e11d48', lw=1.7,
+                        label='True volumetric strain (%)')
+            ax_top.axhline(0.0, color='black', lw=0.8, alpha=0.6)
+        if np.any(valid_s):
+            ax_top.plot(t[valid_s], shear[valid_s], color='#0284c7', lw=1.6,
+                        label='Deviatoric shear strain RMS (%)')
+        ax_top.set_title("Deformation-Gradient True Strain Tensor")
+        ax_top.set_xlabel("Time (ps)")
+        ax_top.set_ylabel("Strain (%)")
+        ax_top.grid(True, linestyle='--', alpha=0.5)
+        if np.any(valid_v) or np.any(valid_s):
+            ax_top.legend(loc='best', fontsize=8)
+        else:
+            ax_top.text(0.5, 0.5, "No Strain Tensor Data", ha='center', va='center',
+                        transform=ax_top.transAxes, color='gray')
+
+        valid_r = np.isfinite(rot)
+        if np.any(valid_r):
+            ax_bot.plot(t[valid_r], rot[valid_r], color='#8b5cf6', lw=1.7,
+                        label='Rotation angle vs reference')
+            ax_bot.axhline(0.0, color='black', lw=0.8, alpha=0.6)
+        else:
+            ax_bot.text(0.5, 0.5, "No Rotation Data", ha='center', va='center',
+                        transform=ax_bot.transAxes, color='gray')
+        ax_bot.set_title("Polyhedron Rotation Relative to Reference Frame")
+        ax_bot.set_xlabel("Time (ps)")
+        ax_bot.set_ylabel("Rotation Angle (deg)")
+        ax_bot.grid(True, linestyle='--', alpha=0.5)
+        if np.any(valid_r):
+            ax_bot.legend(loc='best', fontsize=8)
 
     @staticmethod
     def plot_breathing_fft(fig, ax, res):

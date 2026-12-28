@@ -104,3 +104,38 @@ def test_com_drift_rejects_unknown_mode(qapp):
     result, errors = _run_worker(_make_params(comMode="Bad Mode"))
     assert not result
     assert errors and "Unknown COM drift mode" in errors[0]
+
+
+def test_site_kinetics_waiting_times_and_hop_vectors(qapp):
+    n_frames = 10
+    lines = []
+    for f in range(n_frames):
+        lines.append("2")
+        lines.append(f"i = {f}")
+        x0 = 1.0 if f < 5 else 4.0
+        lines.append(f"Ti {x0:.6f} 5.0 5.0")
+        lines.append("Ti 4.0 5.0 5.0")
+    headers, _ = parse_xyz_steps(lines)
+    params = dict(
+        raw_xyz=lines, xyz_headers=headers, idxXYZ=np.arange(n_frames),
+        cell_data=[np.eye(3) * 10.0 for _ in range(n_frames)],
+        idxCELL=np.arange(n_frames), targetElem="Ti",
+        r_site=1.0, persist_window=2, dt_fs=10.0, eqWindowFrac=0.2,
+    )
+
+    result, errors = _run_worker(params)
+    assert not errors, errors
+    assert len(result["hop_events"]) == 1
+    assert result["hop_events"][0][2] == "Site #1"
+    assert result["hop_events"][0][3] == "Site #2"
+    assert np.allclose(result["hop_vectors"], [[3.0, 0.0, 0.0]])
+    assert np.allclose(result["site_occupancy"], [0.25, 0.75])
+    matrix = result["site_transition_matrix"]
+    assert matrix.shape == (2, 2)
+    assert int(matrix[0, 1]) == 1 and int(matrix.sum()) == 1
+    assert np.allclose(result["site_mean_residence"], [0.04, 0.0])
+    assert list(result["site_arrivals"]) == [0, 1]
+    assert list(result["site_departures"]) == [1, 0]
+    assert np.allclose(result["residence_survival_t"], [0.04])
+    assert np.allclose(result["residence_survival"], [1.0])
+    assert np.isclose(result["residence_median"], 0.04)

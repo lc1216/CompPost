@@ -132,7 +132,8 @@ class HopTrackMainWidget(QWidget):
         self.cb_plot_view.addItems([
             "1. Cumulative Hop Timeline & Residence Distribution",
             "2. Dynamic Voronoi Throat Radius R_bottle(t) Evolution",
-            "3. Dynamic Voronoi Index Population Lifetimes"
+            "3. Dynamic Voronoi Index Population Lifetimes",
+            "4. Site Kinetics & Waiting-Time Survival"
         ])
         self.cb_plot_view.currentIndexChanged.connect(self.refresh_plots)
         lay_top_ctrl.addWidget(self.cb_plot_view)
@@ -233,10 +234,12 @@ class HopTrackMainWidget(QWidget):
         mean_res = np.mean(res_times) if res_times else 0.0
         jump_freq = (1.0 / mean_res) if mean_res > 1e-6 else 0.0
         mean_bottle = np.mean(res['bottleneck_radius_t'][res['bottleneck_radius_t'] > 0]) if np.any(res['bottleneck_radius_t'] > 0) else 0.0
+        median_res = res.get('residence_median', 0.0)
 
         self.lbl_metrics.setText(
             f"Total Hops       : {total_hops} events\n"
             f"Mean Res. Time τ : {mean_res:.3f} ps\n"
+            f"Median Res. τ    : {median_res:.3f} ps\n"
             f"Jump Freq. Γ     : {jump_freq:.3f} THz\n"
             f"Mean Bottleneck  : {mean_bottle:.3f} Å\n"
             f"Active Network   : {res['N_tgt']} sites\n"
@@ -342,7 +345,7 @@ class HopTrackMainWidget(QWidget):
             ax.grid(True, linestyle='--', alpha=0.5)
             _safe_legend(ax, loc='upper right', fontsize=8.5)
 
-        else:
+        elif mode_idx == 2:
             ax = self.fig.add_subplot(111)
             timeline = res['vor_index_timeline']
             colors = ['#0284c7', '#8b5cf6', '#e11d48', '#ca8a04', '#10b981']
@@ -368,6 +371,50 @@ class HopTrackMainWidget(QWidget):
             else:
                 ax.text(0.5, 0.5, "No Voronoi index population data detected", ha='center', va='center', transform=ax.transAxes, color='gray')
 
+        else:
+            ax_top = self.fig.add_subplot(211)
+            ax_bot = self.fig.add_subplot(212)
+
+            s_t = res.get('residence_survival_t', np.zeros(0))
+            s_val = res.get('residence_survival', np.zeros(0))
+            if len(s_t):
+                ax_top.step(s_t, s_val, where='post', color='#0284c7',
+                            lw=2.0, label='Survival S(t)')
+                mean_t = float(np.mean(res['residence_times']))
+                if mean_t > 1e-4:
+                    x_fit = np.linspace(0.0, max(float(s_t[-1]) * 1.1, 1e-3), 120)
+                    ax_top.plot(x_fit, np.exp(-x_fit / mean_t), color='#e11d48',
+                                ls='--', lw=1.8,
+                                label=f'Exponential (mean={mean_t:.3f} ps)')
+                ax_top.set_title("Waiting-Time Survival S(t)", fontsize=11, fontweight='bold')
+                ax_top.set_xlabel("Residence Time τ (ps)", fontsize=9.5)
+                ax_top.set_ylabel("S(t)", fontsize=9.5)
+                ax_top.grid(True, linestyle='--', alpha=0.5)
+                _safe_legend(ax_top, loc='upper right', fontsize=8.5)
+            else:
+                ax_top.text(0.5, 0.5, "No Residence Time Data Available",
+                            ha='center', va='center', transform=ax_top.transAxes,
+                            color='gray')
+                ax_top.set_title("Waiting-Time Survival S(t)", fontsize=11, fontweight='bold')
+
+            occ = res.get('site_occupancy', np.zeros(0))
+            if len(occ):
+                x_site = np.arange(1, len(occ) + 1)
+                ax_bot.bar(x_site, occ * 100.0, color='#8b5cf6', alpha=0.8,
+                           edgecolor='black', label='Site occupancy')
+                ax_bot.set_xticks(x_site)
+                ax_bot.set_xticklabels([str(x) for x in x_site], fontsize=8)
+                ax_bot.set_title("Per-Site Occupancy Fraction", fontsize=11, fontweight='bold')
+                ax_bot.set_xlabel("Site ID", fontsize=9.5)
+                ax_bot.set_ylabel("Occupancy (%)", fontsize=9.5)
+                ax_bot.grid(True, linestyle='--', alpha=0.5, axis='y')
+                _safe_legend(ax_bot, loc='upper right', fontsize=8.5)
+            else:
+                ax_bot.text(0.5, 0.5, "No Site Assignment Data Available",
+                            ha='center', va='center', transform=ax_bot.transAxes,
+                            color='gray')
+                ax_bot.set_title("Per-Site Occupancy Fraction", fontsize=11, fontweight='bold')
+
         self.fig.tight_layout()
         self.canvas.draw()
         
@@ -389,5 +436,36 @@ class HopTrackMainWidget(QWidget):
                 f.write("Time(ps)\tBottleneck_Radius(A)\n")
                 for t_val, r_val in zip(res['time_ps'], res['bottleneck_radius_t']):
                     f.write(f"{t_val:.4f}\t{r_val:.5f}\n")
+
+                f.write("\n--- Section 3: Waiting-Time Survival ---\n")
+                f.write("Residence_Time(ps)\tS(t)\n")
+                for t_s, s_s in zip(res.get('residence_survival_t', []),
+                                    res.get('residence_survival', [])):
+                    f.write(f"{t_s:.6f}\t{s_s:.6f}\n")
+
+                f.write("\n--- Section 4: Site Kinetics ---\n")
+                f.write("Site\tOccupancy\tMean_Residence(ps)\tArrivals\tDepartures\n")
+                for j, label in enumerate(res.get('site_labels', [])):
+                    f.write(
+                        f"{label}\t{res['site_occupancy'][j]:.6f}\t"
+                        f"{res['site_mean_residence'][j]:.6f}\t"
+                        f"{int(res['site_arrivals'][j])}\t{int(res['site_departures'][j])}\n")
+
+                f.write("\n--- Section 5: Directed Site Transition Matrix ---\n")
+                matrix = res.get('site_transition_matrix')
+                if matrix is not None:
+                    f.write("From\\To\t" + "\t".join(
+                        res.get('site_labels', [str(i + 1) for i in range(matrix.shape[0])])) + "\n")
+                    for i, row in enumerate(matrix):
+                        f.write(res.get('site_labels', [str(k + 1) for k in range(matrix.shape[0])])[i]
+                                + "\t" + "\t".join(str(int(x)) for x in row) + "\n")
+
+                f.write("\n--- Section 6: Hop Vectors (Cartesian, A) ---\n")
+                f.write("Event\tTime(ps)\tIon_ID\tFrom_Site\tTo_Site\tvx\tvy\tvz\n")
+                vectors = res.get('hop_vectors', [])
+                for idx, ((t_val, ion, fs, ts, jd), vec) in enumerate(
+                        zip(res.get('hop_events', []), vectors)):
+                    f.write(f"{idx+1}\t{t_val:.6f}\t{ion}\t{fs}\t{ts}\t"
+                            f"{vec[0]:.6f}\t{vec[1]:.6f}\t{vec[2]:.6f}\n")
 
             QMessageBox.information(self, "Success", "Hopping and Voronoi report exported successfully!")

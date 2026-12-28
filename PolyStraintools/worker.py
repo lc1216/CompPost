@@ -109,6 +109,31 @@ class PolyStrainWorker(ComputeWorker):
 
             site_v0 = np.zeros(len(targetIndices))
             hull_failure_count = 0
+            tensor_J_all = np.full((numFrames, len(targetIndices)), np.nan)
+            tensor_vol_strain_all = np.full_like(tensor_J_all, np.nan)
+            tensor_shear_all = np.full_like(tensor_J_all, np.nan)
+            tensor_principal_all = np.full((numFrames, len(targetIndices), 3), np.nan)
+            rotation_angle_all = np.full_like(tensor_J_all, np.nan)
+            strain_failure_count = 0
+
+            # Reference ligand vectors (frame 0) for deformation-gradient strain.
+            ref_cell = np.asarray(self.p['cell_data'][self.p['idxCELL'][0]], dtype=float)
+            ref_inv = np.linalg.inv(ref_cell)
+            ref_ligands = []
+            ref_vectors = []
+            for c_global_idx in targetIndices:
+                c_frac0 = rawCartAll[0, c_global_idx, :] @ ref_inv
+                lig_idx_list, vec_list = [], []
+                for l_idx in ligandIndices:
+                    l_frac0 = rawCartAll[0, l_idx, :] @ ref_inv
+                    delta_f = minimum_image_fractional(l_frac0 - c_frac0, ref_cell)
+                    cart_vec = delta_f @ ref_cell
+                    if np.linalg.norm(cart_vec) <= poly_cutoff:
+                        lig_idx_list.append(l_idx)
+                        vec_list.append(cart_vec)
+                ref_ligands.append(lig_idx_list)
+                ref_vectors.append(
+                    np.asarray(vec_list, dtype=float) if vec_list else None)
 
             for f in range(numFrames):
                 if self.isInterruptionRequested():
@@ -119,6 +144,40 @@ class PolyStrainWorker(ComputeWorker):
                 for c_local_idx, c_global_idx in enumerate(targetIndices):
                     c_pos = rawCartAll[f, c_global_idx, :]
                     c_frac = c_pos @ invL
+
+                    ref_vecs = ref_vectors[c_local_idx]
+                    ref_ligs = ref_ligands[c_local_idx]
+                    if ref_vecs is not None and len(ref_ligs) >= 3:
+                        try:
+                            curr_vecs = []
+                            for l_idx in ref_ligs:
+                                l_frac = rawCartAll[f, l_idx, :] @ invL
+                                delta_f = minimum_image_fractional(l_frac - c_frac, L)
+                                curr_vecs.append(delta_f @ L)
+                            curr_vecs = np.asarray(curr_vecs, dtype=float)
+                            if (np.linalg.matrix_rank(ref_vecs) >= 3
+                                    and np.linalg.matrix_rank(curr_vecs) >= 3):
+                                F = (np.linalg.pinv(ref_vecs) @ curr_vecs).T
+                                J = float(np.linalg.det(F))
+                                tensor_J_all[f, c_local_idx] = J
+                                tensor_vol_strain_all[f, c_local_idx] = J - 1.0
+                                C = F.T @ F
+                                eigvals = np.linalg.eigvalsh(C)
+                                stretches = np.sqrt(np.maximum(eigvals, 0.0))
+                                eng = stretches - 1.0
+                                tensor_principal_all[f, c_local_idx] = np.sort(eng)[::-1]
+                                tensor_shear_all[f, c_local_idx] = np.sqrt(max(
+                                    0.0,
+                                    np.sum(eng ** 2) - np.sum(eng) ** 2 / 3.0))
+                                U, _sing, Vt = np.linalg.svd(F)
+                                R = U @ Vt
+                                if np.linalg.det(R) < 0:
+                                    U[:, -1] *= -1
+                                    R = U @ Vt
+                                rotation_angle_all[f, c_local_idx] = np.degrees(
+                                    np.arccos(np.clip((np.trace(R) - 1.0) / 2.0, -1.0, 1.0)))
+                        except (np.linalg.LinAlgError, ValueError, FloatingPointError):
+                            strain_failure_count += 1
                     
                     cluster_pts = []
                     bond_dists = []
@@ -160,6 +219,32 @@ class PolyStrainWorker(ComputeWorker):
             mean_sphericity_t = np.mean(sphericity_all, axis=1)
             mean_baur_t = np.mean(baur_distortion_all, axis=1)
 
+            def _nan_row_mean(arr):
+                out = np.full(arr.shape[0], np.nan)
+                for row_idx, row in enumerate(arr):
+                    valid = np.isfinite(row)
+                    if np.any(valid):
+                        out[row_idx] = float(np.mean(row[valid]))
+                return out
+
+            mean_tensor_vol_strain_t = _nan_row_mean(tensor_vol_strain_all)
+            mean_tensor_shear_t = _nan_row_mean(tensor_shear_all)
+            mean_rotation_angle_t = _nan_row_mean(rotation_angle_all)
+            mean_tensor_J_t = _nan_row_mean(tensor_J_all)
+            mean_tensor_principal_strain_t = np.column_stack([
+                _nan_row_mean(tensor_principal_all[:, :, k]) for k in range(3)
+            ])
+            site_tensor_shear_mean = np.array([
+                float(np.mean(vals[np.isfinite(vals)]))
+                if np.any(np.isfinite(vals)) else 0.0
+                for vals in tensor_shear_all.T
+            ])
+            site_rotation_mean = np.array([
+                float(np.mean(vals[np.isfinite(vals)]))
+                if np.any(np.isfinite(vals)) else 0.0
+                for vals in rotation_angle_all.T
+            ])
+
             v0_ensemble = np.mean(site_v0[site_v0 > 0]) if np.any(site_v0 > 0) else mean_vol_t[0]
             vol_strain_t = (mean_vol_t - v0_ensemble) / v0_ensemble * 100.0
             shear_strain_t = np.abs(mean_vol_t - v0_ensemble) / v0_ensemble * 50.0
@@ -183,6 +268,9 @@ class PolyStrainWorker(ComputeWorker):
             if hull_failure_count:
                 self.progress.emit(
                     f"⚠️ Skipped {hull_failure_count} frame/site convex-hull failures.")
+            if strain_failure_count:
+                self.progress.emit(
+                    f"⚠️ Skipped {strain_failure_count} frame/site strain-tensor failures.")
             if numFrames > 10 and dt_ps > 0:
                 v_fluct = mean_vol_t - np.mean(mean_vol_t)
                 window = np.hanning(len(v_fluct))
@@ -200,6 +288,18 @@ class PolyStrainWorker(ComputeWorker):
                 'shear_strain_t': shear_strain_t,
                 'mean_sphericity_t': mean_sphericity_t,
                 'mean_baur_t': mean_baur_t,
+                'mean_tensor_J_t': mean_tensor_J_t,
+                'mean_tensor_vol_strain_t': mean_tensor_vol_strain_t,
+                'mean_tensor_shear_t': mean_tensor_shear_t,
+                'mean_tensor_principal_strain_t': mean_tensor_principal_strain_t,
+                'mean_rotation_angle_t': mean_rotation_angle_t,
+                'tensor_J_all': tensor_J_all,
+                'tensor_vol_strain_all': tensor_vol_strain_all,
+                'tensor_shear_all': tensor_shear_all,
+                'tensor_principal_strain_all': tensor_principal_all,
+                'rotation_angle_all': rotation_angle_all,
+                'site_tensor_shear_mean': site_tensor_shear_mean,
+                'site_rotation_mean': site_rotation_mean,
                 'vol_time_all': vol_time_all,
                 'dist_time_all': dist_time_all,
                 'all_dist_flat': all_dist_flat,
@@ -225,6 +325,8 @@ class PolyStrainWorker(ComputeWorker):
                         len(framework_indices) if framework_indices is not None else None),
                     'com_all_atom_count': (N_total if com_mode == 'Fix All Atoms Drift' else None),
                     'hull_failure_count': int(hull_failure_count),
+                    'strain_failure_count': int(strain_failure_count),
+                    'strain_reference_frame': 0,
                 },
             }
             self.progress.emit("✅ Dynamic polyhedral analysis complete!")
